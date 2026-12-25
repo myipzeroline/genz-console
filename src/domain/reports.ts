@@ -11,7 +11,6 @@ export const REPORTS = [
   "expenses",
   "finance",
   "topmoney",
-  "adjustments",
   "registrations",
   "sources",
   "firstdeposits",
@@ -49,7 +48,7 @@ export const isReportId = (v: unknown): v is ReportId => (REPORTS as readonly st
  * with the audit log, under the staff menu.
  */
 export const REPORT_MENUS = {
-  money: ["daily", "monthly", "expenses", "finance", "topmoney", "adjustments"],
+  money: ["daily", "monthly", "expenses", "finance", "topmoney"],
   members: ["registrations", "sources", "firstdeposits", "nodeposit", "turnover", "players", "memberedits", "signins"],
   promotions: ["promotions", "promoclaims", "vouchers", "rewards", "commissions", "weeklycashback"],
   activities: ["activities", "wheel", "checkins", "missions", "redemptions", "levelups", "welcome", "points", "tournament"],
