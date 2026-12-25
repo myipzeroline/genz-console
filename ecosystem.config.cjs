@@ -6,7 +6,8 @@
 // The web server in front sends the back office's domain to 127.0.0.1:5200. Listens on this machine only: with
 // TRUST_PROXY=1 a caller reaching the port directly could claim any address.
 // Both processes run the scheduler timer; MariaDB named locks (`genz-console:scheduler`, `genz-console:game`, ...)
-// let one work at a time. Lock names are server-wide, so they must never be another site's.
+// let one work at a time. Lock names carry the database's name, so sites on one MariaDB server
+// do not block each other.
 module.exports = {
   apps: [
     {
