@@ -102,6 +102,7 @@ export const shell: typeof th = {
     popup: "ផុបអាប់សេចក្តីប្រកាស",
     push: "ផ្ញើការជូនដំណឹងទៅសមាជិក",
     campaigns: "តំណយុទ្ធនាការ",
+    sources: "ប្រភពនៃការចុះឈ្មោះ",
     manual: "សៀវភៅណែនាំ",
   },
   denied: {

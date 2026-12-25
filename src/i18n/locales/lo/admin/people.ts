@@ -2,6 +2,7 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
+    filters: { source: "ແຫຼ່ງທີ່ມາ", allSources: "ທຸກແຫຼ່ງທີ່ມາ", noSource: "ບໍ່ລະບຸ" },
     blocked: "ຖືກບລັອກ",
     name: "ຊື່",
     phone: "ເບີໂທ",
@@ -73,6 +74,8 @@ export const people: typeof th = {
     notReady: "ລະບົບບລັອກຍັງບໍ່ພ້ອມ: ຣີສະຕາດເຊີບເວີເພື່ອອັບເດດຖານຂໍ້ມູນກ່ອນ",
   },
   member: {
+    source: "ແຫຼ່ງທີ່ມາ",
+    noSource: "ບໍ່ລະບຸ",
     guard: {
       title: "ລະບົບກັນເຄຣດິດ",
       off: "ປິດລະບົບກັນເຄຣດິດຢູ່",

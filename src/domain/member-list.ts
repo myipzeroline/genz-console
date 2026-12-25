@@ -1,4 +1,7 @@
-/** The member list's address: search, status tab, order (always highest or newest first), and page. */
+/**
+ * The member list's address: search, status tab, order (always highest or newest first), page, and the filter
+ * for one sign-up source (0: none given).
+ */
 
 export const MEMBER_STATUSES = ["all", "active", "suspended", "closed"] as const;
 export const MEMBER_SORTS = ["joined", "balance", "bets", "login", "updated"] as const;
@@ -14,9 +17,16 @@ export interface MemberListView {
   sort: MemberSort;
   limit: number;
   page: number;
+  /** only the members who named this sign-up source; 0: those who named none (null: everyone) */
+  source: number | null;
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T => list.find((x) => x === value) ?? list[0];
+const idOf = (v: unknown, zero = false): number | null => {
+  if (typeof v !== "string" || !/^\d{1,9}$/.test(v)) return null;
+  const n = Number(v);
+  return n > 0 || (zero && n === 0) ? n : null;
+};
 
 export function parseMemberList(params: Record<string, string | string[] | undefined>): MemberListView {
   const page = Number(params.page);
@@ -26,6 +36,7 @@ export function parseMemberList(params: Record<string, string | string[] | undef
     sort: oneOf(MEMBER_SORTS, params.sort),
     limit: MEMBER_PAGE_SIZES.find((n) => String(n) === params.limit) ?? MEMBER_PAGE_SIZES[0],
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    source: idOf(params.source, true),
   };
 }
 
@@ -37,6 +48,7 @@ export function memberListHref(view: MemberListView, change: Partial<MemberListV
   if (next.status !== "all") query.set("status", next.status);
   if (next.sort !== "joined") query.set("sort", next.sort);
   if (next.limit !== MEMBER_PAGE_SIZES[0]) query.set("limit", String(next.limit));
+  if (next.source !== null) query.set("source", String(next.source));
   if (next.page > 1) query.set("page", String(next.page));
   const s = query.toString();
   return s ? `/members?${s}` : "/members";
@@ -61,4 +73,10 @@ export function memberSearchWhere(q: string): { sql: string; params: string[] } 
     params.push(`%${digits}%`, `%${digits}%`);
   }
   return { sql: `(${parts.join(" OR ")})`, params };
+}
+
+/** The sign-up source filter as a condition on users u; null when it is not set. */
+export function memberFilterWhere(view: Pick<MemberListView, "source">): { sql: string; params: number[] } | null {
+  if (view.source === null) return null;
+  return view.source === 0 ? { sql: "u.signup_source_id IS NULL", params: [] } : { sql: "u.signup_source_id = ?", params: [view.source] };
 }

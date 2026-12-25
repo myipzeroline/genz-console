@@ -258,6 +258,7 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
                   </Link>
                 </InfoRow>
               )}
+              <InfoRow label={mb.source}>{data.origin.source ?? <span className="text-ink-3">{mb.noSource}</span>}</InfoRow>
               <InfoRow label={mb.deposits}>
                 <Money satang={totals.deposits} />
               </InfoRow>

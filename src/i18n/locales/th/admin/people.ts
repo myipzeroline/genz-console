@@ -1,6 +1,7 @@
 /** Members, deposits and withdrawals, staff and roles, account security, audit log. */
 export const people = {
   members: {
+    filters: { source: "แหล่งที่มา", allSources: "ทุกแหล่งที่มา", noSource: "ไม่ระบุ" },
     blocked: "ถูกบล็อก",
     name: "ชื่อ",
     phone: "เบอร์โทร",
@@ -72,6 +73,8 @@ export const people = {
     notReady: "ระบบบล็อกยังไม่พร้อม: รีสตาร์ทเซิร์ฟเวอร์เพื่ออัปเดตฐานข้อมูลก่อน",
   },
   member: {
+    source: "แหล่งที่มา",
+    noSource: "ไม่ระบุ",
     guard: {
       title: "ระบบกันเครดิต",
       off: "ปิดระบบกันเครดิตอยู่",

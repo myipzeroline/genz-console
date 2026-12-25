@@ -30,6 +30,8 @@ import { clientInfo } from "@/server/request";
 import { InsufficientPointsError, awardPoints, movePoints, pointsNotMigrated } from "@/server/services/points";
 import { audit, changes } from "@/server/services/audit";
 import { archiveCampaign, createCampaign, updateCampaign, type CampaignError } from "@/server/services/campaigns";
+import { cleanSource } from "@/domain/signup-sources";
+import { archiveSource, createSource, moveSource, setSourceRequired, updateSource } from "@/server/services/signup-sources";
 import { hashPassword, type Employee } from "@/server/services/employee-auth";
 import { revokeAllMemberSessions } from "@/server/services/member-sessions";
 import { deleteBanner, moveBanner, saveBanner, setBannerImage } from "@/server/services/banners";
@@ -1110,6 +1112,50 @@ export async function archiveCampaignAction(id: number, archived: boolean): Prom
   const r = await archiveCampaign(id, archived, g.viewer.id, Date.now(), g.ip);
   if (!r.ok) return campaignProblem(g.e, r.error);
   return done(archived ? g.e.admin.campaignArchived : g.e.admin.campaignRestored);
+}
+
+/* ---------- sign-up sources (where members heard of the site; promotions.manage, like the campaign links) ---------- */
+
+export async function saveSourceAction(id: unknown, input: unknown): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  const read = cleanSource(input);
+  if (!read.ok) {
+    const message = read.error === "name" ? g.e.admin.sourceName : g.e.admin.sourceI18n;
+    return { ok: false, error: message, fieldErrors: { [read.error]: message } };
+  }
+  if (id === null) {
+    await createSource(read.value, g.viewer.id, Date.now(), g.ip);
+    return done(g.e.admin.sourceSaved);
+  }
+  if (!isId(id)) return { ok: false, error: g.e.admin.memberSourceInvalid };
+  const r = await updateSource(id, read.value, g.viewer.id, Date.now(), g.ip);
+  return r.ok ? done(g.e.admin.sourceSaved) : { ok: false, error: g.e.admin.memberSourceInvalid };
+}
+
+export async function archiveSourceAction(id: unknown, archived: unknown): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id) || typeof archived !== "boolean") return { ok: false, error: g.e.admin.memberSourceInvalid };
+  const r = await archiveSource(id, archived, g.viewer.id, Date.now(), g.ip);
+  if (!r.ok) return { ok: false, error: g.e.admin.memberSourceInvalid };
+  return done(archived ? g.e.admin.sourceArchived : g.e.admin.sourceRestored);
+}
+
+export async function moveSourceAction(id: unknown, direction: unknown): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id) || (direction !== "up" && direction !== "down")) return { ok: false, error: g.e.admin.memberSourceInvalid };
+  const r = await moveSource(id, direction, g.viewer.id, Date.now(), g.ip);
+  return r.ok ? done(g.e.admin.sourceSaved) : { ok: false, error: g.e.admin.memberSourceInvalid };
+}
+
+export async function setSourceRequiredAction(required: unknown): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  if (typeof required !== "boolean") return { ok: false, error: g.e.generic.invalid };
+  await setSourceRequired(required, g.viewer.id, Date.now(), g.ip);
+  return done(required ? g.e.admin.sourceRequiredOn : g.e.admin.sourceRequiredOff);
 }
 
 /* ---------- site name, meta text and images ---------- */

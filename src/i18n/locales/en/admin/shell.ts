@@ -102,6 +102,7 @@ export const shell: typeof th = {
     popup: "Announcement popup",
     push: "Notify members",
     campaigns: "Campaign links",
+    sources: "Sign-up sources",
     manual: "User guide",
   },
   denied: {

@@ -2,6 +2,7 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
+    filters: { source: "ប្រភព", allSources: "គ្រប់ប្រភព", noSource: "មិនបញ្ជាក់" },
     blocked: "ត្រូវបានហាមឃាត់",
     name: "ឈ្មោះ",
     phone: "លេខទូរស័ព្ទ",
@@ -73,6 +74,8 @@ export const people: typeof th = {
     notReady: "ប្រព័ន្ធហាមឃាត់មិនទាន់រួចរាល់៖ សូមចាប់ផ្តើមម៉ាស៊ីនមេឡើងវិញ ដើម្បីធ្វើបច្ចុប្បន្នភាពមូលដ្ឋានទិន្នន័យ។",
   },
   member: {
+    source: "ស្គាល់យើងពី",
+    noSource: "មិនបញ្ជាក់",
     guard: {
       title: "ប្រព័ន្ធការពារក្រេឌីត",
       off: "ប្រព័ន្ធការពារក្រេឌីតកំពុងបិទ",

@@ -61,6 +61,7 @@ export function MemberTable({ members, view, lang, t }: { members: Row[]; view: 
                   <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
                     <span className="tnum whitespace-nowrap text-ink-2">{m.phone ?? "-"}</span>
                     {m.gameUser ? <span className="font-mono">{m.gameUser}</span> : <Badge tone="outline">{mm.noGame}</Badge>}
+                    {m.source && <Badge tone="outline">{m.source}</Badge>}
                   </span>
                 </span>
               </span>

@@ -5,6 +5,7 @@ import { productName } from "@/domain/game-products";
 import { MEMBER_EDIT_ACTIONS, memberEditOf, type EditField } from "@/domain/member-edits";
 import { wholeDaysOf, type DateRange } from "@/domain/periods";
 import { deviceOf, maskTyped } from "@/domain/report-text";
+import { readSourceI18n, sourceName } from "@/domain/signup-sources";
 import { isTransferGameId, TRANSFER_GAME_NAME } from "@/domain/transfer-games";
 import type { Locale } from "@/i18n/config";
 import type { Dict } from "@/i18n/dictionaries";
@@ -929,5 +930,69 @@ export async function commissions(r: DateRange, viewer: Employee, R: ReportsDict
     }),
     truncated: rows.length > MAX_ROWS,
     note: R.commissions.note,
+  };
+}
+
+/**
+ * Sign-up sources members named (the Sign-up sources page's list, picked at sign-up): the members who signed up
+ * in the period per source, how many of them added a bank account and have deposited, and what they deposited so
+ * far. Beside the campaign-link report (sources), which goes by the link clicked.
+ */
+export async function signupSources(r: DateRange, R: ReportsDict): Promise<ReportTable> {
+  const c = R.signupsources.cols;
+  type Key = { source_id: number | null };
+  const [groups, sums] = await Promise.all([
+    tolerateMissingTable(
+      () =>
+        q<Key & { name: string | null; i18n: string | null; signups: number; banked: number | null; deposited: number | null }>(
+          `SELECT u.signup_source_id AS source_id, s.name, s.i18n, COUNT(*) AS signups,
+                  SUM(u.bank_account IS NOT NULL AND u.bank_account <> '') AS banked,
+                  SUM(EXISTS (SELECT 1 FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved')) AS deposited
+           FROM users u LEFT JOIN signup_sources s ON s.id = u.signup_source_id
+           WHERE u.role = 'member' AND u.is_simulated = 0 AND u.created_at >= ? AND u.created_at < ?
+           GROUP BY u.signup_source_id, s.name, s.i18n`,
+          r.startMs,
+          r.endMs,
+        ),
+      [],
+    ),
+    tolerateMissingTable(
+      () =>
+        q<Key & { total: number | null }>(
+          `SELECT u.signup_source_id AS source_id, SUM(d.amount) AS total
+           FROM users u JOIN deposits d ON d.user_id = u.id AND d.status = 'approved'
+           WHERE u.role = 'member' AND u.is_simulated = 0 AND u.created_at >= ? AND u.created_at < ?
+           GROUP BY u.signup_source_id`,
+          r.startMs,
+          r.endMs,
+        ),
+      [],
+    ),
+  ]);
+  const total = new Map(sums.map((x) => [x.source_id === null ? null : Number(x.source_id), Number(x.total ?? 0)]));
+  const rows = groups.map((g) => {
+    const id = g.source_id === null ? null : Number(g.source_id);
+    const signups = Number(g.signups);
+    const deposited = Number(g.deposited ?? 0);
+    return {
+      source: id === null ? R.signupsources.none : g.name !== null ? sourceName({ name: g.name, i18n: readSourceI18n(g.i18n) }, R.lang) : `#${id}`,
+      signups,
+      banked: Number(g.banked ?? 0),
+      deposited,
+      rate: signups > 0 ? deposited / signups : null,
+      depositSum: total.get(id) ?? 0,
+    };
+  });
+  return {
+    columns: [
+      { key: "source", label: c.source, kind: "text" },
+      { key: "signups", label: c.signups, kind: "int", total: true },
+      { key: "banked", label: c.banked, kind: "int", total: true },
+      { key: "deposited", label: c.deposited, kind: "int", total: true },
+      { key: "rate", label: c.rate, kind: "pct" },
+      { key: "depositSum", label: c.depositSum, kind: "baht", total: true },
+    ],
+    rows: rows.sort((a, b) => b.signups - a.signups),
+    note: R.signupsources.note,
   };
 }

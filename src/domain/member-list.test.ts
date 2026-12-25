@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { memberListHref, memberSearchWhere, parseMemberList } from "./member-list";
+import { memberListHref, memberSearchWhere, parseMemberList, memberFilterWhere } from "./member-list";
 
 test("an empty address is the first page of everyone, newest first", () => {
-  expect(parseMemberList({})).toEqual({ q: "", status: "all", sort: "joined", limit: 50, page: 1 });
+  expect(parseMemberList({})).toEqual({ q: "", status: "all", sort: "joined", limit: 50, page: 1, source: null });
 });
 
 test("unknown or repeated values fall back to the defaults", () => {
-  expect(parseMemberList({ status: "x", sort: "id;drop", page: "-2", q: ["a", "b"] })).toEqual({ q: "", status: "all", sort: "joined", limit: 50, page: 1 });
+  expect(parseMemberList({ status: "x", sort: "id;drop", page: "-2", q: ["a", "b"] })).toEqual({ q: "", status: "all", sort: "joined", limit: 50, page: 1, source: null });
   expect(parseMemberList({ page: "1.5" }).page).toBe(1);
 });
 
@@ -69,5 +69,28 @@ describe("the search box", () => {
 
   test("LIKE wildcards typed in the box are taken literally", () => {
     expect(memberSearchWhere("50%_x")?.params[0]).toBe("%50\\%\\_x%");
+  });
+});
+
+describe("one sign-up source", () => {
+  test("read from the address; 0 is 'none given', anything else that is not an id is everyone", () => {
+    expect(parseMemberList({}).source).toBeNull();
+    expect(parseMemberList({ source: "0" }).source).toBe(0);
+    expect(parseMemberList({ source: "3" }).source).toBe(3);
+    expect(parseMemberList({ source: "-3" }).source).toBeNull();
+    expect(parseMemberList({ source: "x1" }).source).toBeNull();
+  });
+
+  test("kept in links, and a change of it starts again at page 1", () => {
+    const view = parseMemberList({ source: "3", page: "2" });
+    expect(memberListHref(view, { page: 3 })).toBe("/members?source=3&page=3");
+    expect(memberListHref(view, { source: null })).toBe("/members");
+    expect(memberListHref(view, { source: 0 })).toBe("/members?source=0");
+  });
+
+  test("as a condition: the source, or the members who named none", () => {
+    expect(memberFilterWhere({ source: null })).toBeNull();
+    expect(memberFilterWhere({ source: 3 })).toEqual({ sql: "u.signup_source_id = ?", params: [3] });
+    expect(memberFilterWhere({ source: 0 })).toEqual({ sql: "u.signup_source_id IS NULL", params: [] });
   });
 });

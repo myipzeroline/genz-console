@@ -232,7 +232,7 @@ export const manual: Manual = {
           id: "reports-all",
           href: "/reports/daily",
           title: "All reports",
-          what: "The reports sit in five menus: Finance reports (All transactions, Member wallet movements, Daily profit and loss, Monthly summary, Promo & reward costs, Deposits and withdrawals, Top 100 depositors), Member reports (Credit adjustments and Points adjustments: every member's on one page, searchable by member, staff, reason or amount, added or deducted alone; then New members and first deposits, Sign-up sources, First-deposit members, Members who never deposited, Turnover still owed, Top players, Member edit history, Failed member sign-ins), Promotion reports (Promotions and vouchers, Promotions claimed, Coupons used, Cashback and referrals, Referral commission paid, Weekly cashback), Activity reports (the Daily activity summary, then each activity's own records to check: Wheel spins, Daily check-ins, Missions done, Point shop trades, VIP level-ups, Welcome rewards, Point movements, Weekly tournament) and Game reports (Game bets, By game provider, the Pussy888 and 918Kiss reports). Staff activity is under the Staff menu.",
+          what: "The reports sit in five menus: Finance reports (All transactions, Member wallet movements, Daily profit and loss, Monthly summary, Promo & reward costs, Deposits and withdrawals, Top 100 depositors), Member reports (Credit adjustments and Points adjustments: every member's on one page, searchable by member, staff, reason or amount, added or deducted alone; then New members and first deposits, Campaign links and referrals, Sources members named, First-deposit members, Members who never deposited, Turnover still owed, Top players, Member edit history, Failed member sign-ins), Promotion reports (Promotions and vouchers, Promotions claimed, Coupons used, Cashback and referrals, Referral commission paid, Weekly cashback), Activity reports (the Daily activity summary, then each activity's own records to check: Wheel spins, Daily check-ins, Missions done, Point shop trades, VIP level-ups, Welcome rewards, Point movements, Weekly tournament) and Game reports (Game bets, By game provider, the Pussy888 and 918Kiss reports). Staff activity is under the Staff menu.",
           steps: [
             "Open a report from the menu, then choose the period. The monthly summary opens on “This year”; the turnover still owed is as of now, with no period to choose.",
             "Each table has a totals row at the bottom.",
@@ -375,6 +375,18 @@ export const manual: Manual = {
             "A visitor who follows a link is remembered for 30 days; after several links, the last one followed counts.",
             "A link's code cannot change once made. To stop one, press “Put away”: the link stops counting, but the members it brought still count for it.",
           ],
+        },
+        {
+          id: "sources",
+          href: "/sources",
+          title: "Sign-up sources",
+          what: "What members pick when they sign up to say where they heard of the site (Facebook, TikTok, LINE, a friend…). The report on sources members named shows what each brought, and the member list filters by source.",
+          steps: [
+            "Press “Add source”, name it, and give the names members see in other languages.",
+            "Put them in order with the arrows: members see them in this order. Press a member count to list those members.",
+            "Turn “Members must pick a source to sign up” on or off as you need.",
+          ],
+          careful: ["Put away a source you no longer use: the members who picked it still count in the report."],
         },
       ],
     },

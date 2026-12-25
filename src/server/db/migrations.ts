@@ -21,6 +21,23 @@ const T = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 /** A string literal for seed rows written in SQL (fixed data from this repository, never input). */
 const sqlText = (v: string) => `'${v.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 
+/** Migration 39's first sign-up sources (staff rename, add, hide or put them away on the Sign-up sources page). */
+const SOURCE_SEED = (() => {
+  const at = Date.UTC(2026, 11, 25);
+  const rows: [string, Record<string, string> | null][] = [
+    ["Facebook", null],
+    ["TikTok", null],
+    ["LINE", null],
+    ["YouTube", null],
+    ["Google", null],
+    ["เพื่อนแนะนำ", { en: "A friend", km: "មិត្តភក្តិណែនាំ", lo: "ໝູ່ແນະນຳ", my: "သူငယ်ချင်း အကြံပြု", zh: "朋友推荐" }],
+    ["อื่นๆ", { en: "Other", km: "ផ្សេងៗ", lo: "ອື່ນໆ", my: "အခြား", zh: "其他" }],
+  ];
+  return rows
+    .map(([name, i18n], i) => `SELECT ${sqlText(name)} AS name, ${i18n ? sqlText(JSON.stringify(i18n)) : "NULL"} AS i18n, ${i + 1} AS sort, 1 AS active, ${at} AS c, ${at} AS u`)
+    .join(" UNION ALL ");
+})();
+
 /** The lobby's launch list as one INSERT (migration 16). */
 function lobbySeed(): string {
   const now = Date.UTC(2026, 11, 11);
@@ -1027,11 +1044,35 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE transactions MODIFY COLUMN wallet ENUM('balance','cashback','affiliate','held') COLLATE utf8mb4_unicode_ci NOT NULL",
     ],
   },
+  {
+    // Where members heard of the site: the list staff keep (Sign-up sources page; names in other languages in
+    // i18n, put away with archived_at), seeded once with the usual channels, and the source each member named.
+    version: 39,
+    name: "sign-up sources",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS signup_sources (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(60) NOT NULL,
+        i18n TEXT NULL,
+        sort INT NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        archived_at BIGINT NULL,
+        KEY signup_sources_list (archived_at, sort)
+      ) ${T}`,
+      `INSERT INTO signup_sources (name, i18n, sort, active, created_at, updated_at)
+       SELECT * FROM (${SOURCE_SEED}) seed WHERE NOT EXISTS (SELECT 1 FROM signup_sources)`,
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_source_id INT NULL",
+      "ALTER TABLE users ADD KEY IF NOT EXISTS users_signup_source (signup_source_id, created_at)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */
 export const APP_TABLES = [
   "member_conditions",
+  "signup_sources",
   "member_welcome",
   "member_games",
   "campaign_days",

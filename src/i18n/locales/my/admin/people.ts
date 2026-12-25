@@ -2,6 +2,7 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
+    filters: { source: "ရင်းမြစ်", allSources: "ရင်းမြစ်အားလုံး", noSource: "မဖော်ပြ" },
     blocked: "ပိတ်ပင်ထားသည်",
     name: "အမည်",
     phone: "ဖုန်းနံပါတ်",
@@ -73,6 +74,8 @@ export const people: typeof th = {
     notReady: "ပိတ်ပင်ခြင်းစနစ် အဆင်သင့် မဖြစ်သေးပါ- ဒေတာဘေ့စ် အပ်ဒိတ်လုပ်ရန် ဆာဗာကို ပြန်စတင်ပါ။",
   },
   member: {
+    source: "ကျွန်ုပ်တို့ကို သိရှိခဲ့သည့်နေရာ",
+    noSource: "မဖော်ပြ",
     guard: {
       title: "ခရက်ဒစ်ကာကွယ်ရေး",
       off: "ခရက်ဒစ်ကာကွယ်ရေး ပိတ်ထားသည်",

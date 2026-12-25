@@ -2,6 +2,7 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
+    filters: { source: "Source", allSources: "All sources", noSource: "Not given" },
     blocked: "Blocked",
     name: "Name",
     phone: "Phone",
@@ -73,6 +74,8 @@ export const people: typeof th = {
     notReady: "Blocking isn't ready yet: restart the server so it can update the database.",
   },
   member: {
+    source: "Heard of us from",
+    noSource: "Not given",
     guard: {
       title: "Credit guard",
       off: "The credit guard is off",

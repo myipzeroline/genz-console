@@ -101,6 +101,7 @@ export const shell = {
     popup: "ป๊อปอัปประกาศ",
     push: "ส่งแจ้งเตือนถึงสมาชิก",
     campaigns: "ลิงก์แคมเปญ",
+    sources: "แหล่งที่มาการสมัคร",
     manual: "คู่มือการใช้งาน",
   },
   denied: {

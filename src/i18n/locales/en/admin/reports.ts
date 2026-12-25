@@ -35,7 +35,8 @@ export const reports: typeof th = {
     monthly: { title: "Monthly summary", description: "Turnover, game result, member rewards, net profit, deposits and withdrawals, and new members, month by month" },
     expenses: { title: "Promo & reward costs", description: "What the website gave members besides game results, by type, with how many times, how many members, and the share of deposits" },
     topmoney: { title: "Top 100 depositors", description: "The 100 members who deposited the most in the period, with their withdrawals and the net" },
-    sources: { title: "Sign-up sources", description: "Members who signed up in the period by campaign link, referral, or on their own, with how many linked a bank account and made a first deposit" },
+    sources: { title: "Campaign links and referrals", description: "Members who signed up in the period by campaign link, referral, or on their own, with how many linked a bank account and made a first deposit" },
+    signupsources: { title: "Sources members named", description: "Members who signed up in the period, by the source they picked: how many added a bank account and deposited." },
     firstdeposits: { title: "First-deposit members", description: "Members who made their first deposit in the period: the amount, how long after signing up, and where they came from" },
     nodeposit: { title: "Members who never deposited", description: "Members who signed up in the period and have never deposited: a list to follow up" },
     turnover: { title: "Turnover still owed", description: "Members who must still play a promotion's turnover before they can withdraw, as of now" },
@@ -254,6 +255,11 @@ export const reports: typeof th = {
       lastDeposit: "Last deposit",
     },
     note: "Only approved deposits and withdrawals, by when they were approved; simulated members left out. A positive net means the member deposited more than they withdrew.",
+  },
+  signupsources: {
+    cols: { source: "Source", signups: "Sign-ups", banked: "Bank added", deposited: "Deposited", rate: "Deposit rate", depositSum: "Deposits" },
+    none: "Not given",
+    note: "The source is what members picked themselves when signing up. Deposited and deposits count every approved deposit of these members so far.",
   },
   sources: {
     cols: {

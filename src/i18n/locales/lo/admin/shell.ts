@@ -102,6 +102,7 @@ export const shell: typeof th = {
     popup: "ປັອບອັບປະກາດ",
     push: "ສົ່ງແຈ້ງເຕືອນຫາສະມາຊິກ",
     campaigns: "ລິ້ງແຄມເປນ",
+    sources: "ແຫຼ່ງທີ່ມາການສະໝັກ",
     manual: "ຄູ່ມືການນຳໃຊ້",
   },
   denied: {

@@ -49,6 +49,8 @@ export interface SiteSettings {
   /** Registration and password reset need an SMS code (needs an SMS provider in the environment). */
   otpRequired: boolean;
   registrationOpen: boolean;
+  /** a member must say where they heard of the site (a sign-up source) to sign up, while there are any */
+  sourceRequired: boolean;
   lineId: string;
   phone: string;
   announcement: string;
@@ -65,6 +67,7 @@ export const DEFAULT_SITE: SiteSettings = {
   demoMode: false,
   otpRequired: false,
   registrationOpen: true,
+  sourceRequired: true,
   lineId: "@pussykh",
   phone: "02-000-0000",
   announcement: "ยอดฝากที่อนุมัติแล้วเข้าเครดิตเกมส์ของคุณอัตโนมัติ เลือกเกมส์แล้วเล่นได้ทันทีบนเว็บ",

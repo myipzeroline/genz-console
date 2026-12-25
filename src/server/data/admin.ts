@@ -7,7 +7,7 @@ import { bankList } from "@/domain/banks";
 import { tickerNotes } from "@/domain/ticker";
 import { readLoginPopup } from "@/domain/login-popup";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
-import { memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
+import { memberFilterWhere, memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
 import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
 import { guardState, readGuard } from "@/domain/credit-guard";
@@ -56,12 +56,13 @@ const MEMBER_ORDER: Record<MemberSort, string> = {
   updated: "profile_updated_at DESC",
 };
 
-export async function getMembers({ q: search, status, sort, limit, page }: MemberListView) {
+export async function getMembers({ q: search, status, sort, limit, page, source }: MemberListView) {
   const viewer = await requireEmployee("members.view");
   await io();
   const found = memberSearchWhere(search);
-  const where = `u.role = 'member' AND u.is_simulated = 0 ${found ? `AND ${found.sql}` : ""}`;
-  const params = found?.params ?? [];
+  const filter = memberFilterWhere({ source });
+  const where = `u.role = 'member' AND u.is_simulated = 0 ${found ? `AND ${found.sql}` : ""} ${filter ? `AND ${filter.sql}` : ""}`;
+  const params: (string | number)[] = [...(found?.params ?? []), ...(filter?.params ?? [])];
   // Anything that is neither active nor closed counts as suspended, as the badges show it.
   const kind = "CASE WHEN u.status IN ('active','closed') THEN u.status ELSE 'suspended' END";
   const groups = await q<{ kind: "active" | "suspended" | "closed"; n: number }>(
@@ -91,6 +92,7 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
     bank_code: string | null;
     bank_account: string | null;
     bank_name: string | null;
+    source_name: string | null;
   };
   // When a member's details last changed, and the staff member who changed them (none: the member did).
   const changed = {
@@ -101,8 +103,9 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
   const read = (updated: string) =>
     q<ListRow>(
       `SELECT u.id, u.phone, u.name, u.status, u.balance, u.created_at, u.last_login_at, ${updated}, u.bank_code, u.bank_account, u.bank_name,
-              (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets
-       FROM users u WHERE ${where} ${status === "all" ? "" : `AND ${kind} = ?`}
+              (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets, ss.name AS source_name
+       FROM users u LEFT JOIN signup_sources ss ON ss.id = u.signup_source_id
+       WHERE ${where} ${status === "all" ? "" : `AND ${kind} = ?`}
        ORDER BY ${MEMBER_ORDER[sort]}, u.id DESC LIMIT ? OFFSET ?`,
       ...params,
       ...(status === "all" ? [] : [status]),
@@ -139,6 +142,8 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
       blocked: blocked.has(r.id),
       /** the member's player name at AMB (made by the aggregator on their first game) */
       gameUser: ambUsername(ambPrefix(), r.id),
+      /** the sign-up source the member named */
+      source: r.source_name,
     })),
     counts,
     total,
@@ -183,6 +188,11 @@ export async function getMember(userId: number) {
   // Migration 35: before it, no birthday to show
   const birthday = await tolerateMissingColumn(
     () => q1<{ birth_date: string | null; birth_date_set_at: number | null }>("SELECT birth_date, birth_date_set_at FROM users WHERE id = ?", userId),
+    undefined,
+  );
+  // Migration 39: the sign-up source the member named.
+  const origin = await tolerateMissingColumn(
+    () => q1<{ source: string | null }>("SELECT (SELECT ss.name FROM signup_sources ss WHERE ss.id = u.signup_source_id) AS source FROM users u WHERE u.id = ?", userId),
     undefined,
   );
   const since = addDays(dayKey(Date.now()), -29);
@@ -323,6 +333,8 @@ export async function getMember(userId: number) {
     },
     tx,
     upline: upline ? { ...upline, phone: view.phone(upline.phone) } : null,
+    /** the sign-up source the member named (null: none, or before migration 39) */
+    origin: { source: origin?.source ?? null },
     /** the credit guard: the condition the member is under, their held credit, their conditions so far (null before migration 38) */
     guard,
     can: {
