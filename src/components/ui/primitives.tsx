@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { formatBaht } from "@/core/rules/money";
+import { formatNumber } from "@/i18n/format";
 import { cn } from "@/lib/cn";
 
 /* ---------- Badge ---------- */
@@ -160,7 +161,7 @@ export function TabLinks({ items, className, label }: { items: { href: string; l
               )}
             >
               {item.label}
-              {item.count !== undefined && <span className="tnum text-xs text-ink-3">{item.count}</span>}
+              {item.count !== undefined && <span className="tnum text-xs text-ink-3">{formatNumber(item.count)}</span>}
             </Link>
           </li>
         ))}
