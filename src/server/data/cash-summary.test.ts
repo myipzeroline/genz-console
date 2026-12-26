@@ -4,7 +4,7 @@ import th from "@/i18n/locales/th";
 
 /*
  * The day's money (/reports/cashsummary): the database answers each grouped query by what it reads (a test hands the
- * groups over); what is checked is what the report makes of them. Stored units: $1 = 1,000 units.
+ * groups over); what is checked is what the report makes of them. Stored units are satang: ฿1 = 100.
  */
 let answer: (sql: string) => unknown[] = () => [];
 const asked: { sql: string; params: unknown[] }[] = [];
@@ -13,6 +13,11 @@ vi.mock("@/server/db", () => ({
   tolerateMissingTable: async <T,>(read: () => Promise<T>) => read(),
   json: { parse: (v: unknown, fallback: unknown) => (typeof v === "string" ? JSON.parse(v) : fallback) },
 }));
+
+// What waits is counted as the deposits and withdrawals lists count it (money in from LINE no deposit took included).
+const depositsToCheck = vi.fn(async () => 4);
+const withdrawalsWaiting = vi.fn(async () => 3);
+vi.mock("@/server/services/finance", () => ({ depositsToCheck: () => depositsToCheck(), withdrawalsWaiting: () => withdrawalsWaiting() }));
 
 const { cashSummary } = await import("./cash-summary");
 
@@ -29,7 +34,7 @@ const groups = (sql: string): unknown[] => {
     ];
   if (sql.includes("FROM withdrawals w") && sql.includes("GROUP BY w.reviewed_by"))
     return [
-      // nok paid five by hand, one of them a gateway's partial payout ($60 of it the gateway's).
+      // nok paid five by hand, one of them a gateway's partial payout (฿600 of it the gateway's).
       { staff: 7, hand: 1, n: 5, amount: 2_300_000, by_hand: 2_240_000 },
       { staff: 9, hand: 0, n: 8, amount: 6_000_000, by_hand: 0 },
     ];
@@ -46,6 +51,8 @@ const groups = (sql: string): unknown[] => {
 beforeEach(() => {
   answer = groups;
   asked.length = 0;
+  depositsToCheck.mockClear();
+  withdrawalsWaiting.mockClear();
 });
 
 test("the day's money in groups: in and out and the difference, how deposits came, how withdrawals went, staff credit, what waits now", async () => {
@@ -61,8 +68,8 @@ test("the day's money in groups: in and out and the difference, how deposits cam
     [W.groups.withdrawals, "byHand", 2_240_000, "5 รายการ"],
     [W.groups.adjust, "added", 300_000, "5 ครั้ง"],
     [W.groups.adjust, "deducted", 50_000, "1 ครั้ง"],
-    [W.groups.waiting, "pendingDeposits", 2, null],
-    [W.groups.waiting, "pendingWithdrawals", 1, null],
+    [W.groups.waiting, "pendingDeposits", 4, null],
+    [W.groups.waiting, "pendingWithdrawals", 3, null],
   ]);
   expect(t.figures?.find((f) => f.key === "net")?.signed).toBe(true);
 });
@@ -89,7 +96,8 @@ test("every money query is of the period and leaves simulated members out", asyn
 test("a past day: no figures for what waits now, and nothing asked about it", async () => {
   const t = await cashSummary(today, today.endMs + 3_600_000, R);
   expect(t.figures?.some((f) => f.group === W.groups.waiting)).toBe(false);
-  expect(asked.some((a) => a.sql.includes("status = 'pending'"))).toBe(false);
+  expect(depositsToCheck).not.toHaveBeenCalled();
+  expect(withdrawalsWaiting).not.toHaveBeenCalled();
 });
 
 test("a day with nothing: zeros, no rows, no staff to look up", async () => {
@@ -98,4 +106,6 @@ test("a day with nothing: zeros, no rows, no staff to look up", async () => {
   expect(t.figures?.filter((f) => f.kind === "baht").every((f) => f.value === 0)).toBe(true);
   expect(t.rows).toEqual([]);
   expect(asked.some((a) => a.sql.includes("FROM employees"))).toBe(false);
+  // The table says why it is empty while money came in by itself.
+  expect(t.empty).toBe(W.noStaff);
 });
