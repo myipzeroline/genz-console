@@ -61,13 +61,17 @@ export function AdjustReport({ d, t }: { d: Adjustments; t: Dict }) {
         note={d.rows.some((r) => r.held) ? ad.heldNote : null}
       />
       <dl className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Figure label={ad.tiles.added} tone={s.added > 0 ? "good" : undefined} hint={fmt(ad.tiles.entries, { n: formatNumber(s.adds) })}>
+        {/* Credit given to members is not the website's profit: no green (the reports' colour rule, domain/report-figures.ts). */}
+        <Figure label={ad.tiles.added} hint={fmt(ad.tiles.entries, { n: formatNumber(s.adds) })}>
           {amount(s.added, { sign: true })}
         </Figure>
         <Figure label={ad.tiles.deducted} tone={s.deducted < 0 ? "bad" : undefined} hint={fmt(ad.tiles.entries, { n: formatNumber(s.deducts) })}>
           {amount(s.deducted, { sign: true })}
         </Figure>
-        <Figure label={ad.tiles.net}>{amount(s.net, { sign: true })}</Figure>
+        {/* Not the website's profit or loss: red only below zero (more taken than given). */}
+        <Figure label={ad.tiles.net} tone={s.net < 0 ? "bad" : undefined}>
+          {amount(s.net, { sign: true })}
+        </Figure>
         <Figure label={ad.tiles.members} hint={fmt(ad.tiles.entries, { n: formatNumber(s.n) })}>
           {fmt(ad.tiles.people, { n: formatNumber(s.members) })}
         </Figure>

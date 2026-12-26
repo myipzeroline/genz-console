@@ -1,9 +1,16 @@
 import "server-only";
+import type { ReportFigure } from "@/domain/report-figures";
 import { formatStamp } from "@/i18n/format";
 import type { ReportColumn, ReportCell } from "@/server/data/reports";
 
 /** Bangkok time to the second, as the screens show it; a date alone is its first ten characters. */
 const bkk = (ms: number, withTime: boolean) => (withTime ? formatStamp(ms) : formatStamp(ms).slice(0, 10));
+
+/**
+ * A plain number with commas between its thousands ("1,234,567.50"), as the screens show it. The cell is then
+ * quoted, and a spreadsheet set to Thai or English still reads it as a number.
+ */
+const grouped = (n: string) => n.replace(/^(-?)(\d+)/, (_, sign: string, whole: string) => sign + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 
 /** One CSV cell. Text that a spreadsheet would run as a formula is neutralised with a leading quote. */
 function cell(value: ReportCell, kind: ReportColumn["kind"]): string {
@@ -11,10 +18,10 @@ function cell(value: ReportCell, kind: ReportColumn["kind"]): string {
   let out: string;
   switch (kind) {
     case "baht":
-      out = (Number(value) / 100).toFixed(2);
+      out = grouped((Number(value) / 100).toFixed(2));
       break;
     case "int":
-      out = String(Math.trunc(Number(value)));
+      out = grouped(String(Math.trunc(Number(value))));
       break;
     case "pct":
       out = (Number(value) * 100).toFixed(2);
@@ -32,9 +39,39 @@ function cell(value: ReportCell, kind: ReportColumn["kind"]): string {
   return /[",\r\n]/.test(out) ? `"${out.replace(/"/g, '""')}"` : out;
 }
 
+/** A heading as the file names it: money with its currency, a share with "%". */
+const heading = (label: string, kind: ReportColumn["kind"], bahtUnit: string) =>
+  cell(kind === "pct" ? `${label} (%)` : kind === "baht" ? `${label} (${bahtUnit})` : label, "text");
+
+/**
+ * What a file ends with, so it can be checked against the screen: a line of the column totals under their
+ * columns, then a summary (its word, the report and the period on one line, one line per headline figure,
+ * and why the file was cut when it was). Each part follows a blank line, which also keeps a spreadsheet's
+ * table of rows apart from them.
+ */
+export interface CsvEnding {
+  /** column totals by column key */
+  totals?: Record<string, number>;
+  /** the word in the totals line ("รวม"), in the first column without a total */
+  totalLabel?: string;
+  summary?: { word: string; title: string; period: string; figures: ReportFigure[]; cut?: string | null };
+}
+
 /** UTF-8 with BOM so Excel opens every script (Thai, Lao, Burmese, Khmer) correctly. */
-export function toCsv(columns: ReportColumn[], rows: Record<string, ReportCell>[], bahtUnit: string): string {
-  const head = columns.map((c) => cell(c.kind === "pct" ? `${c.label} (%)` : c.kind === "baht" ? `${c.label} (${bahtUnit})` : c.label, "text")).join(",");
+export function toCsv(columns: ReportColumn[], rows: Record<string, ReportCell>[], bahtUnit: string, end: CsvEnding = {}): string {
+  const head = columns.map((c) => heading(c.label, c.kind, bahtUnit)).join(",");
   const body = rows.map((r) => columns.map((c) => cell(r[c.key] ?? null, c.kind)).join(","));
-  return `﻿${[head, ...body].join("\r\n")}\r\n`;
+  const tail: string[] = [];
+  const totals = end.totals ?? {};
+  if (rows.length > 0 && columns.some((c) => c.key in totals)) {
+    const labelAt = columns.findIndex((c) => !(c.key in totals));
+    tail.push("", columns.map((c, i) => (c.key in totals ? cell(totals[c.key], c.kind) : i === labelAt ? cell(end.totalLabel ?? "", "text") : "")).join(","));
+  }
+  const s = end.summary;
+  if (s) {
+    tail.push("", [s.word, s.title, s.period].map((x) => cell(x, "text")).join(","));
+    for (const f of s.figures) tail.push([heading(f.label, f.kind, bahtUnit), cell(f.value, f.kind), cell(f.sub ?? "", "text")].join(","));
+    if (s.cut) tail.push(cell(s.cut, "text"));
+  }
+  return `﻿${[head, ...body, ...tail].join("\r\n")}\r\n`;
 }

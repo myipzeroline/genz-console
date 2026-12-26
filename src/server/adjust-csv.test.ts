@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import th from "@/i18n/locales/th";
+import { formatStamp } from "@/i18n/format";
+import { FILE_ROWS } from "@/domain/reports";
 
 /*
  * The adjustment reports' CSV: the database is replaced by rows a test hands over, the session by a staff
@@ -69,7 +71,8 @@ describe("the adjustment reports' CSV", () => {
     answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [{ ...ROWS[0], wallet: null, amount: 300, after: 1_300 }]);
     const [head, row] = await lines(await get("points"));
     expect(head).toBe("เวลา,สมาชิก,เบอร์โทร,จำนวน,ก่อนปรับ,หลังปรับ,พนักงาน,เหตุผล");
-    expect(row.split(",").slice(1)).toEqual(["Dara", "081-xxx-5678", "300", "1000", "1300", "admin1", "ฝากไม่เข้า"]);
+    // Thousands carry commas, as on screen (the cell quoted for them).
+    expect(row).toBe(`${formatStamp(2_000)},Dara,081-xxx-5678,300,"1,000","1,300",admin1,ฝากไม่เข้า`);
   });
 
   test("every export is in the audit log: who, which report, the period, the view, the search and how many rows", async () => {
@@ -80,5 +83,50 @@ describe("the adjustment reports' CSV", () => {
     expect(detail).toMatchObject({ view: "deduct", q: "bonus", rows: 2 });
     expect(detail).toHaveProperty("from");
     expect(detail).toHaveProperty("to");
+  });
+});
+
+describe("the adjustment reports' CSV ending", () => {
+  test("credit: the net under the amounts, then the whole filter's summary as the tiles read it", async () => {
+    const all = await lines(await get("credit", "?view=all&period=yesterday"));
+    const end = all.slice(3);
+    expect(end[0]).toBe("");
+    expect(end[1]).toBe("รวม,,,35.00,,,,,");
+    expect(end[2]).toBe("");
+    expect(end[3]).toMatch(/^สรุป,เพิ่ม\/ลดเครดิต,เมื่อวาน · /);
+    expect(end.slice(4)).toEqual(["เพิ่มรวม (บาท),50.00,1 รายการ", "ลดรวม (บาท),-15.00,1 รายการ", "สุทธิ (บาท),35.00,", "สมาชิก,2,2 รายการ"]);
+  });
+
+  test("points: the net under the points; a count read a moment apart never calls a whole file cut", async () => {
+    // Seven by the count, one row read: an adjustment came in between the two reads, the file has every row it found.
+    answer = (sql) => (sql.includes("COUNT(") ? [{ ...SUMMARY, n: 7 }] : [{ ...ROWS[0], wallet: null, amount: 300, after: 1_300 }]);
+    const all = await lines(await get("points"));
+    expect(all.slice(2, 4)).toEqual(["", "รวม,,,\"3,500\",,,,"]);
+    expect(all.some((l) => l.startsWith("ไฟล์นี้มี"))).toBe(false);
+  });
+
+  test("a word on the last line when the filter had more adjustments than one file holds", async () => {
+    const many = Array.from({ length: FILE_ROWS + 1 }, (_, i) => ({ ...ROWS[0], id: i + 1, wallet: null, amount: 1, after: i + 1 }));
+    answer = (sql) => (sql.includes("COUNT(") ? [{ ...SUMMARY, n: FILE_ROWS + 1 }] : many);
+    const all = await lines(await get("points"));
+    expect(all.length).toBe(1 + FILE_ROWS + 2 + 1 + 5 + 1);
+    // Quoted: the numbers carry commas.
+    expect(all.at(-1)).toBe("\"ไฟล์นี้มี 50,000 แถวแรกจากทั้งหมด 50,001 แถว เลือกช่วงให้สั้นลงเพื่อดาวน์โหลดครบ\"");
+  });
+});
+
+describe("the adjustment CSV of one side", () => {
+  test("the deduct tab: the total is what was taken (the file's own rows), and the file is not called cut", async () => {
+    answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [ROWS[1]]);
+    const all = await lines(await get("credit", "?view=deduct&period=yesterday"));
+    expect(all.slice(2, 4)).toEqual(["", "รวม,,,-15.00,,,,,"]);
+    expect(all.at(-1)).toBe("สมาชิก,2,2 รายการ");
+  });
+
+  test("the add tab: the total is what was given", async () => {
+    answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [ROWS[0]]);
+    const all = await lines(await get("credit", "?view=add"));
+    expect(all.slice(2, 4)).toEqual(["", "รวม,,,50.00,,,,,"]);
+    expect(all.some((l) => l.startsWith("ไฟล์นี้มี"))).toBe(false);
   });
 });
