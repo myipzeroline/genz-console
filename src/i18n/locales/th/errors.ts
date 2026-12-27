@@ -254,7 +254,7 @@ export const errors = {
     bankListSaved: "บันทึกธนาคารที่สมาชิกเลือกได้แล้ว",
     bankListUnknown: "ไม่พบธนาคารนี้",
     bankListLastOne: "ต้องเปิดให้สมาชิกเลือกได้อย่างน้อย 1 ธนาคาร",
-    bankNotifySource: "ตั้งแจ้งเตือน LINE ได้เฉพาะบัญชีรับฝาก SCB หรือ KBank",
+    bankNotifySource: "ตั้งแจ้งเตือน LINE ได้เฉพาะบัญชีรับฝาก SCB, KBank หรือกรุงศรี",
     bankNotifyMid: "เลือกบัญชี LINE ของธนาคารจากรายชื่อที่บันทึกแชทไว้",
     bankNotifyOwner: "เฉพาะเจ้าของระบบผูกบัญชีธนาคารกับ LINE ได้",
     bankGroups: "เลือกอย่างน้อย 1 กลุ่มที่จะเห็นบัญชีนี้ (ถ้าไม่ให้ใครเห็น ให้ปิดใช้งานบัญชีแทน)",

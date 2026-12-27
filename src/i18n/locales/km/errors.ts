@@ -255,7 +255,7 @@ export const errors: typeof th = {
     bankListSaved: "បានរក្សាទុកធនាគារដែលសមាជិកអាចជ្រើស",
     bankListUnknown: "រកមិនឃើញធនាគារនេះ",
     bankListLastOne: "ត្រូវបើកឱ្យសមាជិកជ្រើសបានយ៉ាងតិច 1 ធនាគារ",
-    bankNotifySource: "កំណត់ការជូនដំណឹង LINE បានតែគណនីទទួលប្រាក់ SCB ឬ KBank",
+    bankNotifySource: "កំណត់ការជូនដំណឹង LINE បានតែគណនីទទួលប្រាក់ SCB, KBank ឬ Krungsri",
     bankNotifyMid: "ជ្រើសគណនី LINE របស់ធនាគារពីបញ្ជីទំនាក់ទំនងដែលបានកត់ត្រា",
     bankNotifyOwner: "មានតែម្ចាស់ប្រព័ន្ធទេដែលភ្ជាប់គណនីធនាគារជាមួយ LINE បាន",
     bankGroups: "ជ្រើសយ៉ាងហោចណាស់ 1 ក្រុមដែលនឹងឃើញគណនីនេះ (បើមិនឱ្យនរណាឃើញ សូមបិទការប្រើគណនីជំនួសវិញ)",

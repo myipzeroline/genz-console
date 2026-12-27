@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { parseNotice } from "@/domain/bank-notices";
 import { flexText } from "./flex";
 
 const text = (t: string) => ({ type: "text", text: t });
@@ -47,5 +48,23 @@ describe("a LINE card as text", () => {
 
   test("is cut at the message limit", () => {
     expect(card({ type: "bubble", body: box("vertical", text("ก".repeat(20_000))) })).toHaveLength(10_000);
+  });
+});
+
+describe("a bank's notification card, read as text, then as money in", () => {
+  test("a card laid out as Krungsri Simple's: an icon beside the title and time, label and value rows, the amount styled", () => {
+    const amount = { type: "text", contents: [{ type: "span", text: "6,000.00" }, { type: "span", text: " บาท" }] };
+    const header = box("horizontal", { type: "image", url: "https://x" }, box("vertical", text("รายการเงินเข้า"), text("23 ก.ย. 2569 15:14")));
+    const body = box(
+      "vertical",
+      text("จำนวนเงิน"),
+      amount,
+      box("horizontal", text("ประเภท"), text("เงินโอน")),
+      box("horizontal", text("เข้าบัญชี"), text("XXX-1-55377-X")),
+      box("horizontal", text("ยอดเงินในบัญชี"), text("14,122.15 บาท")),
+    );
+    const read = card({ type: "bubble", header, body });
+    expect(read).toBe("รายการเงินเข้า\n23 ก.ย. 2569 15:14\nจำนวนเงิน\n6,000.00 บาท\nประเภท เงินโอน\nเข้าบัญชี XXX-1-55377-X\nยอดเงินในบัญชี 14,122.15 บาท");
+    expect(parseNotice("bay", read!)).toMatchObject({ kind: "incoming", amount: 6_000_00, accountHint: "XXX-1-55377-X", balance: 14_122_15 });
   });
 });

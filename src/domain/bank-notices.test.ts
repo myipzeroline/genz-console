@@ -25,6 +25,23 @@ const KBANK = `รายการเงินเข้า
 จำนวนเงิน 10.00 บาท
 ยอดเงินคงเหลือ 1,149.82 บาท`;
 
+// Krungsri Simple's cards from the owner's screenshot (27 Dec 2026), laid out as the card reads them.
+const BAY = `รายการเงินเข้า
+23 ก.ย. 2569 15:14
+จำนวนเงิน
+6,000.00 บาท
+ประเภท เงินโอน
+เข้าบัญชี XXX-1-55377-X
+ยอดเงินในบัญชี 14,122.15 บาท`;
+
+const BAY_FEE = `รายการเงินออก
+22 ก.ย. 2569 06:30
+จำนวนเงิน
+-9.00 บาท
+ประเภท ค่าธรรมเนียม
+จากบัญชี XXX-1-55377-X
+ยอดเงินในบัญชี 8,122.15 บาท`;
+
 /** Bangkok wall-clock time as epoch ms. */
 const bkk = (y: number, mo: number, d: number, h: number, mi: number) => Date.UTC(y, mo - 1, d, h, mi) - 7 * 3_600_000;
 
@@ -89,6 +106,48 @@ describe("reading KBank notifications", () => {
   });
 });
 
+describe("reading Krungsri Simple notifications", () => {
+  test("reads the sample: the amount, our account, the bank's time (Buddhist four-digit year) and the balance", () => {
+    expect(parseNotice("bay", BAY)).toEqual({
+      kind: "incoming",
+      amount: 6_000_00,
+      accountHint: "XXX-1-55377-X",
+      at: bkk(2026, 9, 23, 15, 14),
+      balance: 14_122_15,
+      from: null,
+    });
+  });
+
+  test("reads it on one line, with the amount and baht glued together (a styled text), or with a plus", () => {
+    expect(parseNotice("bay", BAY.replace(/\n/g, " "))).toEqual(parseNotice("bay", BAY));
+    expect(parseNotice("bay", BAY.replace("6,000.00 บาท", "6,000.00บาท"))).toEqual(parseNotice("bay", BAY));
+    expect(parseNotice("bay", BAY.replace("6,000.00 บาท", "+6,000.00 บาท"))).toEqual(parseNotice("bay", BAY));
+  });
+
+  test("money going out (a transfer or a fee) is told apart and never read as money in", () => {
+    expect(parseNotice("bay", BAY_FEE)).toEqual({ kind: "outgoing" });
+    const out = BAY.replace("รายการเงินเข้า", "รายการเงินออก").replace("6,000.00", "-8,180.00").replace("เข้าบัญชี", "จากบัญชี");
+    expect(parseNotice("bay", out)).toEqual({ kind: "outgoing" });
+    expect(parseNotice("bay", "Krungsri Simple ขอแนะนำบริการใหม่")).toEqual({ kind: "other" });
+  });
+
+  test("a card without the amount or our account, or with a minus, is for staff, never guessed", () => {
+    expect(parseNotice("bay", BAY.replace("เข้าบัญชี XXX-1-55377-X", ""))).toEqual({ kind: "unreadable" });
+    expect(parseNotice("bay", BAY.replace("จำนวนเงิน\n6,000.00 บาท", ""))).toEqual({ kind: "unreadable" });
+    expect(parseNotice("bay", BAY.replace("6,000.00", "-6,000.00"))).toEqual({ kind: "unreadable" });
+  });
+
+  test("the balance is never taken for the amount", () => {
+    const r = parseNotice("bay", BAY.replace("จำนวนเงิน\n6,000.00 บาท\n", "").replace("ประเภท เงินโอน", "ประเภท เงินโอน\nจำนวนเงิน 6,000.00 บาท"));
+    expect(r.kind === "incoming" && [r.amount, r.balance]).toEqual([6_000_00, 14_122_15]);
+  });
+
+  test("one transaction gives one fingerprint", () => {
+    const r = parseNotice("bay", BAY);
+    expect(r.kind === "incoming" && noticeFingerprint("bay", r)).toBe(`bay:xxx155377x:600000:1412215:${Math.floor(bkk(2026, 9, 23, 15, 14) / 60_000)}`);
+  });
+});
+
 describe("which of our accounts a notice is about", () => {
   test("SCB shows the last four digits", () => {
     expect(accountMatches("1234569909", "X-9909")).toBe(true);
@@ -102,6 +161,13 @@ describe("which of our accounts a notice is about", () => {
     expect(accountMatches("123-4-34587-5", "xxx-x-x4587-x")).toBe(true);
     expect(accountMatches("1234345885", "xxx-x-x4587-x")).toBe(false);
     expect(accountMatches("12345875", "xxx-x-x4587-x")).toBe(false);
+  });
+
+  test("Krungsri shows the middle digits in place: XXX-1-55377-X", () => {
+    expect(accountMatches("1231553779", "XXX-1-55377-X")).toBe(true);
+    expect(accountMatches("123-1-55377-9", "XXX-1-55377-X")).toBe(true);
+    expect(accountMatches("1239553779", "XXX-1-55377-X")).toBe(false);
+    expect(accountMatches("123155377", "XXX-1-55377-X")).toBe(false);
   });
 
   test("too few digits never decide", () => {
@@ -224,9 +290,10 @@ describe("matching a notice to a deposit", () => {
 
 describe("binding a bank account to the bank's LINE account", () => {
   const mid = "u0123456789abcdef0123456789abcdef";
-  test("SCB and KBank deposit accounts can be bound to a LINE contact", () => {
+  test("SCB, KBank and Krungsri deposit accounts can be bound to a LINE contact", () => {
     expect(bindingProblem("deposit", "scb", { source: "scb", mid })).toBeNull();
     expect(bindingProblem("deposit", "kbank", { source: "kbank", mid })).toBeNull();
+    expect(bindingProblem("deposit", "bay", { source: "bay", mid })).toBeNull();
     expect(bindingProblem("deposit", "scb", { source: null, mid: null })).toBeNull();
   });
 
@@ -234,6 +301,8 @@ describe("binding a bank account to the bank's LINE account", () => {
     expect(bindingProblem("deposit", "scb", { source: "kbank", mid })).toBe("source");
     expect(bindingProblem("deposit", "ktb", { source: "ktb", mid })).toBe("source");
     expect(bindingProblem("withdraw", "scb", { source: "scb", mid })).toBe("source");
+    expect(bindingProblem("withdraw", "bay", { source: "bay", mid })).toBe("source");
+    expect(bindingProblem("deposit", "bay", { source: "kbank", mid })).toBe("source");
     expect(bindingProblem("deposit", "scb", { source: "scb", mid: null })).toBe("mid");
     expect(bindingProblem("deposit", "scb", { source: "scb", mid: "not-a-mid" })).toBe("mid");
   });

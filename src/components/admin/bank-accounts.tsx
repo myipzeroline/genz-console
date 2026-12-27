@@ -106,7 +106,7 @@ export function BankAccountForm({
   const capText = (satang: number | null) => (satang === null ? b.noCap : bahtText(satang));
   const [notifyOn, setNotifyOn] = useState(!!account?.notify);
   const [notifyMid, setNotifyMid] = useState(account?.notify?.mid ?? line?.contacts[0]?.mid ?? "");
-  // Bank notices read SCB Connect and K PLUS: deposit accounts of those two banks only.
+  // Bank notices read SCB Connect, K PLUS and Krungsri Simple: deposit accounts of those three banks only.
   const lineFits = v.kind === "deposit" && isNoticeSource(v.bankCode);
   const contactName = (mid: string) => line?.names[mid] ?? line?.contacts.find((c) => c.mid === mid)?.name ?? mid;
   const bindingText = (n: { mid: string } | null | undefined) => (n ? contactName(n.mid) : b.lineNotBound);

@@ -413,7 +413,7 @@ export const manual: Manual = {
           steps: [
             "Compare the balances with the banking apps regularly.",
             "If a balance needs correcting (a bank fee, or moving money to the withdrawal account), press “Adjust” and always give a reason.",
-            "To match deposits automatically from LINE: edit an SCB or KBank deposit account and choose the bank's LINE account saved on Connect LINE.",
+            "To match deposits automatically from LINE: edit an SCB, KBank or Krungsri deposit account and choose the bank's LINE account (SCB Connect, K PLUS or Krungsri Simple) saved on Connect LINE.",
             "The “Automatic credit” switch under an account bound to LINE: turn it off when staff should check before credit is added. Notices are still read and wait on the LINE money-in page.",
             "Put accounts in order with the arrows on each card: accounts are tried in this order.",
             "Press “Edit” on a deposit account to set who sees it: the groups (new members, VIP, regular depositors, everyone else), the hours it is shown, and a daily cap on deposits. Once today's deposits reach the cap, the account stops being shown until midnight and the next one takes over.",

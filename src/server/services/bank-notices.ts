@@ -19,7 +19,7 @@ import { approveDeposit } from "./finance";
 import { queueTelegram } from "./telegram";
 
 /**
- * Deposits paid by bank transfer, matched from the banks' LINE notifications (SCB, KBank). The LINE
+ * Deposits paid by bank transfer, matched from the banks' LINE notifications (SCB, KBank, Krungsri). The LINE
  * connection saves every message from the bank accounts bound here (line/records.ts); this reads each of
  * those messages once into bank_notices and matches the money coming in to the deposit that asked for that
  * exact amount (domain/bank-notices.ts). Duplicates are refused at every step:
