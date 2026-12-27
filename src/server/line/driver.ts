@@ -5,15 +5,12 @@
 import "server-only";
 import type { BaseClient } from "@evex-dev/linejs/base";
 import type { BaseStorage } from "@evex-dev/linejs/storage";
+import type { LineDevice } from "@/domain/line";
 import { describeLibraryLog } from "./describe";
 import { handleEvent, packSync, unpackSync, type IncomingEvent, type IncomingMessage } from "./events";
 import { isRecorded, saveMessage, unsendMessage } from "./records";
 import type { Driver, LoginEvents } from "./runner";
-import { sessionClear, sessionDelete, sessionGet, sessionSet } from "./store";
-
-export type LineDevice = "ANDROIDSECONDARY" | "IOSIPAD";
-
-const TOKEN = "authToken";
+import { SESSION_TOKEN as TOKEN, sessionClear, sessionDelete, sessionGet, sessionSet } from "./store";
 const SYNC = "sync";
 const CONTACT_BATCH = 100;
 type Value = Parameters<BaseStorage["set"]>[1];

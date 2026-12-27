@@ -2,11 +2,14 @@
  * The LINE connection's state machine: reads what the owner asked for, logs in or out, and reports back.
  * Pure: the database and LINE are passed in.
  */
-import type { LineError, LineStatus } from "@/domain/line";
+import { LINE_RETRY_MAX_MS, type LineError, type LineStatus, type SigninEvent } from "@/domain/line";
+import { refusalOf } from "./describe";
 
 export interface Connection {
   wanted: boolean;
   status: LineStatus;
+  /** Why it stopped, while the status is "error". */
+  error: LineError | null;
   /** When the owner last pressed connect or disconnect; reports about an older request are dropped. */
   requestedAt: number;
   /** When the owner last asked for the friend list (0: never). */
@@ -27,6 +30,8 @@ export interface RunnerStore {
   update(requestedAt: number, patch: ConnectionPatch): Promise<void>;
   heartbeat(): Promise<void>;
   clearSession(): Promise<void>;
+  /** Counts a PIN asked for, LINE asking to wait, or a QR sign-in that worked (domain/line's signinWait). */
+  noteSignin(event: SigninEvent): Promise<void>;
 }
 
 export interface LoginEvents {
@@ -47,6 +52,7 @@ export interface Driver {
 }
 
 export const QR_TIMEOUT_MS = 180_000;
+/** Failures in a row with the saved session before the owner is told ("lost"); the tries go on. */
 export const TOKEN_ATTEMPTS = 5;
 const RETRY_BASE_MS = 5_000;
 export const PING_EVERY_MS = 60_000;
@@ -69,7 +75,7 @@ export function createRunner({
   /** A sign-in, the connection or a refresh failed, at the step the page was showing; for the server log. */
   onFailure?: (step: LineStatus, error: unknown) => void;
 }) {
-  let attempt: { requestedAt: number; startedAt: number } | null = null;
+  let attempt: { requestedAt: number; startedAt: number; useToken: boolean } | null = null;
   let live: number | null = null; // the request the logged-in client belongs to
   let failures = 0;
   let retryAt = 0;
@@ -83,19 +89,24 @@ export function createRunner({
     live = null;
   };
 
-  /** Sign-ins that fail or connections that drop, one after another, end in an error for the owner. */
-  async function giveUpOrRetry(requestedAt: number, error: "session" | "lost") {
+  /**
+   * After a sign-in with the saved session failed or the connection dropped. LINE refusing the session ends it
+   * ("session": a new QR is needed). Anything else, such as LINE or the network being down, is tried again with
+   * growing pauses until it works, because dropping the session would mean a new QR and PIN, and LINE counts those
+   * against the account. After TOKEN_ATTEMPTS failures in a row the owner sees "lost" meanwhile.
+   */
+  async function retryLater(requestedAt: number, error: unknown) {
+    if (refusalOf(error) === "rejected") return store.update(requestedAt, { status: "error", error: "session", ...NO_CODES });
     failures++;
-    if (failures >= TOKEN_ATTEMPTS) return store.update(requestedAt, { status: "error", error, ...NO_CODES });
-    retryAt = now() + RETRY_BASE_MS * 2 ** failures;
-    await store.update(requestedAt, { status: "connecting" });
+    retryAt = now() + Math.min(RETRY_BASE_MS * 2 ** failures, LINE_RETRY_MAX_MS);
+    await store.update(requestedAt, failures >= TOKEN_ATTEMPTS ? { status: "error", error: "lost", ...NO_CODES } : { status: "connecting" });
   }
 
   async function lost(of: typeof client, requestedAt: number, error: unknown) {
     if (of !== client || live !== requestedAt) return;
     abandon();
     onFailure("connected", error);
-    await giveUpOrRetry(requestedAt, "lost");
+    await retryLater(requestedAt, error);
   }
 
   async function keepUp(requestedAt: number, contactsAskedAt: number) {
@@ -120,21 +131,27 @@ export function createRunner({
     }
   }
 
-  async function start({ requestedAt, contactsAskedAt }: Connection, useToken: boolean) {
-    const mine = { requestedAt, startedAt: now() };
+  async function start({ requestedAt, contactsAskedAt, status }: Connection, useToken: boolean) {
+    const mine = { requestedAt, startedAt: now(), useToken };
     attempt = mine;
-    await store.update(requestedAt, { status: "connecting", error: null, ...NO_CODES });
+    // A try in the background after "lost" leaves that shown until one works.
+    if (status !== "error") await store.update(requestedAt, { status: "connecting", error: null, ...NO_CODES });
     let step: LineStatus = "connecting";
     const report = (patch: ConnectionPatch) => {
       if (attempt !== mine) return;
       step = patch.status ?? step;
       void store.update(requestedAt, patch).catch(() => {});
     };
+    const note = (event: SigninEvent) => store.noteSignin(event).catch(() => {});
     const login = useToken
       ? driver.loginWithToken()
       : driver.loginWithQr({
           onQr: (qrUrl) => report({ status: "waiting_scan", qrUrl, pincode: null }),
-          onPin: (pincode) => report({ status: "waiting_pin", pincode, qrUrl: null }),
+          onPin: (pincode) => {
+            if (attempt !== mine) return;
+            report({ status: "waiting_pin", pincode, qrUrl: null });
+            void note("pin");
+          },
         });
     // Not awaited: the poll goes on, so the owner can cancel while LINE is still waiting for the scan.
     void login.then(
@@ -143,6 +160,7 @@ export function createRunner({
         attempt = null;
         live = requestedAt;
         client = { listening: false, contactsServed: contactsAskedAt, pingedAt: now(), pingFailures: 0 };
+        if (!useToken) void note("signed_in");
         await store.update(requestedAt, { status: "connected", displayName, error: null, ...NO_CODES });
       },
       async (error: unknown) => {
@@ -150,9 +168,11 @@ export function createRunner({
         attempt = null;
         driver.stop();
         onFailure(step, error);
-        // The library's own message may carry tokens, so the database keeps only a code.
-        if (!useToken) return store.update(requestedAt, { status: "error", error: "login", ...NO_CODES });
-        await giveUpOrRetry(requestedAt, "session");
+        if (useToken) return retryLater(requestedAt, error);
+        // A QR sign-in is never retried by itself. The library's message may carry tokens, so the database keeps a code.
+        const refusal = refusalOf(error);
+        if (refusal === "throttled") await note("refused");
+        await store.update(requestedAt, { status: "error", error: refusal === "throttled" || refusal === "not_allowed" ? refusal : "login", ...NO_CODES });
       },
     ).catch(() => {});
   }
@@ -174,14 +194,22 @@ export function createRunner({
       }
       if (attempt) {
         if (now() - attempt.startedAt > QR_TIMEOUT_MS) {
+          const { useToken } = attempt;
           abandon();
-          await store.update(row.requestedAt, { status: "error", error: "timeout", ...NO_CODES });
+          if (!useToken) return store.update(row.requestedAt, { status: "error", error: "timeout", ...NO_CODES });
+          // Signing in with the saved session that hangs is one more failure, not the end of the session.
+          const error = new Error("signing in with the saved session took too long");
+          onFailure("connecting", error);
+          await retryLater(row.requestedAt, error);
         }
         return;
       }
       if (live === row.requestedAt) return keepUp(row.requestedAt, row.contactsAskedAt);
-      if (row.status === "error" || now() < retryAt) return;
+      if (now() < retryAt) return;
+      // After "lost" the saved session is tried again by itself; any other error waits for the owner.
+      if (row.status === "error" && row.error !== "lost") return;
       if (await driver.hasToken()) return start(row, true);
+      if (row.status === "error") return;
       // A QR is only ever shown right after the owner asks, never as a retry.
       if (row.status === "connecting") return start(row, false);
       await store.update(row.requestedAt, { status: "error", error: "interrupted", ...NO_CODES });

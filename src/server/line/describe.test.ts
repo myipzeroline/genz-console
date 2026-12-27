@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { describeFailure, describeLibraryLog } from "./describe";
+import { describeFailure, describeLibraryLog, refusalOf } from "./describe";
 
 class LibraryError extends Error {
   constructor(
@@ -35,6 +35,14 @@ describe("a LINE failure written to the server log", () => {
     expect(describeFailure(new LibraryError("X", "m", { pincode: "123456", authToken: "short" }))).not.toMatch(/123456|short/);
   });
 
+  test("shows LINE's code for signing in by QR as LINE meant it, beside the name the library gave it", () => {
+    const reason = "本人確認が一時的にできません。\nしばらくしてからもう一度お試しください。";
+    const error = new LibraryError("RequestError", `Request internal failed, qrCodeLogin(/acct/lgn/sq/v1) -> {"code":"E2EE_GROUP_TOO_MANY_MEMBERS"}`, { code: "E2EE_GROUP_TOO_MANY_MEMBERS", reason });
+    const text = describeFailure(error);
+    expect(text).toContain("code=INVALID_CONTEXT (read as E2EE_GROUP_TOO_MANY_MEMBERS)");
+    expect(text).toContain("本人確認が一時的にできません");
+  });
+
   test("copes with a thrown value that is not an error", () => {
     expect(describeFailure("boom")).toBe("boom");
     expect(describeFailure(undefined)).toBe("undefined");
@@ -58,5 +66,34 @@ describe("what the library says about receiving", () => {
 
   test("masks anything long in the line itself", () => {
     expect(describeLibraryLog(`[PUSH] parse error: ${"a".repeat(40)}`, {})).not.toContain("a".repeat(24));
+  });
+});
+
+describe("what LINE's answer means for signing in", () => {
+  const qr = (code: string, reason = "") => new LibraryError("RequestError", `Request internal failed, qrCodeLogin(/acct/lgn/sq/v1) -> {}`, { code, reason });
+  const talk = (code: string, reason = "") => new LibraryError("RequestError", `Request internal failed, getProfile(/S4) -> {}`, { code, reason });
+
+  test("LINE asking to try again later is throttled, whatever the code", () => {
+    expect(refusalOf(qr("E2EE_GROUP_TOO_MANY_MEMBERS", "本人確認が一時的にできません。しばらくしてからもう一度お試しください。"))).toBe("throttled");
+    expect(refusalOf(qr("NOT_FOUND"))).toBe("throttled"); // RETRY_LATER
+    expect(refusalOf(talk("EXCESSIVE_ACCESS"))).toBe("throttled");
+  });
+
+  test("an account that does not allow signing in by QR or on another device is not_allowed", () => {
+    expect(refusalOf(qr("INVALID_STATE"))).toBe("not_allowed"); // NOT_ALLOWED_QR_CODE_LOGIN
+    expect(refusalOf(talk("NOT_ALLOWED_SECONDARY_DEVICE"))).toBe("not_allowed");
+  });
+
+  test("a saved sign-in the chat service refuses is rejected; the same name from the QR sign-in is not", () => {
+    for (const code of ["AUTHENTICATION_FAILED", "NOT_AUTHORIZED_DEVICE", "NOT_AUTHORIZED_SESSION", "NOT_AVAILABLE_SESSION", "NOT_AUTHENTICATED"]) expect(refusalOf(talk(code))).toBe("rejected");
+    expect(refusalOf(qr("AUTHENTICATION_FAILED"))).toBeNull(); // ILLEGAL_ARGUMENT
+    expect(refusalOf(new LibraryError("NotAuthorized", "try login first"))).toBe("rejected");
+  });
+
+  test("LINE or the network being down means nothing", () => {
+    expect(refusalOf(new Error("Request internal failed: status=502 method=getProfile bodyLength=0"))).toBeNull();
+    expect(refusalOf(new Error("fetch failed"))).toBeNull();
+    expect(refusalOf(talk("INTERNAL_ERROR"))).toBeNull();
+    expect(refusalOf("boom")).toBeNull();
   });
 });

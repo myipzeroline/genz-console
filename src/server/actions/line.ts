@@ -1,7 +1,8 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { FRIENDS_WAIT_MS, isMid } from "@/domain/line";
+import { FRIENDS_WAIT_MS, isMid, waitText } from "@/domain/line";
+import type { Locale } from "@/i18n/config";
 import type { Dict } from "@/i18n/dictionaries";
 import { serverI18n } from "@/i18n/server";
 import type { ActionResult } from "@/lib/action";
@@ -16,21 +17,23 @@ import { employeeFor } from "@/server/session";
 
 /** The linked LINE account is the owner's own: nobody else may connect or disconnect it. */
 type Gate =
-  | { viewer: Employee; ip: string | null; words: Dict["admin"]["line"] }
+  | { viewer: Employee; ip: string | null; words: Dict["admin"]["line"]; lang: Locale }
   | { refusal: { ok: false; error: string } };
 
 async function gate(): Promise<Gate> {
-  const [viewer, { t }] = await Promise.all([employeeFor("staff.manage"), serverI18n()]);
+  const [viewer, { lang, t }] = await Promise.all([employeeFor("staff.manage"), serverI18n()]);
   const words = t.admin.line;
   if (!viewer?.isOwner) return { refusal: { ok: false, error: words.ownerOnly } };
   if (!limitLocal(`line:${viewer.id}`, 60, 60_000).ok) return { refusal: { ok: false, error: t.errors.generic.tooFast } };
-  return { viewer, words, ip: (await clientInfo()).ip };
+  return { viewer, words, lang, ip: (await clientInfo()).ip };
 }
 
+/** Refused while connecting would sign in by QR and LINE is to be left alone (store's requestConnect). */
 export async function connectLineAction(): Promise<ActionResult> {
   const g = await gate();
   if ("refusal" in g) return g.refusal;
-  if (!(await requestConnect())) return { ok: false, error: g.words.already };
+  const answer = await requestConnect();
+  if (!answer.started) return { ok: false, error: answer.wait ? waitText(g.words, answer.wait, g.lang) : g.words.already };
   await audit(g.viewer.id, "line.connect", "line", undefined, Date.now(), g.ip);
   refresh();
   return { ok: true, message: g.words.started };

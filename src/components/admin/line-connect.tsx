@@ -7,8 +7,9 @@ import { useConfirm } from "@/components/admin/confirm";
 import { Button } from "@/components/ui/button";
 import { Badge, Card } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
-import type { LineError, LineStatus } from "@/domain/line";
+import { LINE_RETRY_MAX_MS, waitText, type LineDevice, type LineError, type LineStatus, type SigninWait } from "@/domain/line";
 import { useI18n } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import type { ActionResult } from "@/lib/action";
 import { connectLineAction, disconnectLineAction } from "@/server/actions/line";
 
@@ -20,6 +21,9 @@ export interface LineState {
   qrImage: string | null;
   workerOnline: boolean;
   keyReady: boolean;
+  /** Until when connecting has to leave LINE alone (it would sign in by QR); null when it may go ahead. */
+  wait: SigninWait | null;
+  device: LineDevice | null;
 }
 
 const TONE = { disconnected: "neutral", connecting: "warning", waiting_scan: "warning", waiting_pin: "warning", connected: "success", error: "danger" } as const;
@@ -32,7 +36,8 @@ const Notice = ({ children }: { children: string }) => (
 );
 
 export function LineConnect({ state }: { state: LineState }) {
-  const l = useI18n().t.admin.line;
+  const { lang, t } = useI18n();
+  const l = t.admin.line;
   const ask = useConfirm();
   const toast = useToast();
   const router = useRouter();
@@ -64,10 +69,12 @@ export function LineConnect({ state }: { state: LineState }) {
       <Notice>{l.risk}</Notice>
       {!state.keyReady && <Notice>{l.noKey}</Notice>}
       {!state.workerOnline && <Notice>{l.workerOff}</Notice>}
+      {state.device === "IOSIPAD" && <Notice>{l.ipadNote}</Notice>}
       <Card className="flex flex-col items-start gap-4 p-5">
         <div aria-live="polite" className="flex flex-col items-start gap-4">
           <Badge tone={TONE[state.status]}>{l.status[state.status]}</Badge>
-          {state.status === "error" && state.error && <p className="text-sm text-danger">{l.errors[state.error]}</p>}
+          {state.status === "error" && state.error && <p className="text-sm text-danger">{fmt(l.errors[state.error], { minutes: LINE_RETRY_MAX_MS / 60_000 })}</p>}
+          {idle && state.wait && <p className="tnum text-sm text-ink-2">{waitText(l, state.wait, lang)}</p>}
           {state.status === "waiting_scan" && state.qrImage && (
             <>
               <p className="text-sm text-ink-2">{l.scan}</p>
@@ -89,7 +96,7 @@ export function LineConnect({ state }: { state: LineState }) {
           )}
         </div>
         {idle ? (
-          <Button loading={pending} disabled={!state.keyReady || !state.workerOnline} onClick={() => run(connectLineAction)}>
+          <Button loading={pending} disabled={!state.keyReady || !state.workerOnline || state.wait !== null} onClick={() => run(connectLineAction)}>
             {state.status === "error" ? l.retry : l.connect}
           </Button>
         ) : (

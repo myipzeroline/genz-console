@@ -1,14 +1,14 @@
 /** Starts the LINE connection with the web app (called from instrumentation), like the scheduler. */
 import "server-only";
-import { retentionDays } from "@/domain/line";
+import { lineDevice, retentionDays } from "@/domain/line";
 import { outsideTx, withLock } from "@/server/db";
 import { sessionKey } from "./crypto";
 import { describeFailure } from "./describe";
-import { createDriver, type LineDevice } from "./driver";
+import { createDriver } from "./driver";
 import { serveLine } from "./host";
 import { dropExpiredFriends, purgeMessages, renameContacts, rewriteCards, saveFriends } from "./records";
 import { createRunner } from "./runner";
-import { getConnection, heartbeat, sessionClear, updateConnection } from "./store";
+import { getConnection, heartbeat, noteSignin, sessionClear, updateConnection } from "./store";
 
 const PURGE_EVERY_MS = 3_600_000;
 
@@ -24,8 +24,8 @@ export function startLine() {
   if (globals.__genzLine || !process.env.LINE_SESSION_KEY) return;
   const key = sessionKey(process.env.LINE_SESSION_KEY);
   if (!key) return console.error("[line] off: LINE_SESSION_KEY must be 64 hex characters (openssl rand -hex 32)");
-  const device = (process.env.LINE_DEVICE || "ANDROIDSECONDARY") as LineDevice;
-  if (device !== "ANDROIDSECONDARY" && device !== "IOSIPAD") return console.error("[line] off: LINE_DEVICE must be ANDROIDSECONDARY or IOSIPAD");
+  const device = lineDevice(process.env.LINE_DEVICE);
+  if (!device) return console.error("[line] off: LINE_DEVICE must be ANDROIDSECONDARY or IOSIPAD");
   globals.__genzLine = true;
 
   void outsideTx(() =>
@@ -34,7 +34,7 @@ export function startLine() {
       session() {
         const driver = createDriver(key, device);
         const runner = createRunner({
-          store: { read: getConnection, update: updateConnection, heartbeat, clearSession: sessionClear },
+          store: { read: getConnection, update: updateConnection, heartbeat, clearSession: sessionClear, noteSignin: (event) => noteSignin(event) },
           driver,
           syncContacts: async (askedAt) => {
             const friends = await driver.contacts().catch(async (error: unknown) => {

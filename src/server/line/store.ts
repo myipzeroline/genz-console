@@ -1,14 +1,23 @@
 import "server-only";
-import type { LineError, LineStatus } from "@/domain/line";
+import { addSigninEvent, signinRecord, signinWait, type LineError, type LineStatus, type SigninEvent, type SigninRecord, type SigninWait } from "@/domain/line";
 import { json, q1, run, tx } from "@/server/db";
 import { open, seal } from "./crypto";
 import type { Connection, ConnectionPatch } from "./runner";
+
+/** Where the driver keeps the signed-in session's token. */
+export const SESSION_TOKEN = "authToken";
+/**
+ * The library's name for this device's certificate, saved at the first QR sign-in: with it the same account signs in
+ * again without a PIN, which is the check LINE limits. Kept when the session is cleared; it signs nobody in by itself.
+ */
+const SESSION_CERT = "qrCert";
+/** PINs asked for and LINE's refusals (domain/line's SigninRecord), in system_status. */
+const SIGNINS = "line_signins";
 
 export interface ConnectionRow extends Connection {
   qrUrl: string | null;
   pincode: string | null;
   displayName: string | null;
-  error: LineError | null;
   workerSeenAt: number | null;
 }
 
@@ -47,22 +56,54 @@ export async function heartbeat(now = Date.now()) {
   await run("UPDATE line_connection SET worker_seen_at = ? WHERE id = 1", now);
 }
 
+async function signins(): Promise<SigninRecord> {
+  const row = await q1<{ value: string }>("SELECT `value` FROM system_status WHERE name = ?", SIGNINS);
+  return signinRecord(row ? json.parse<unknown>(row.value, null) : null);
+}
+
+/** Counts a PIN asked for, LINE asking to wait, or a QR sign-in that worked. */
+export async function noteSignin(event: SigninEvent, now = Date.now()) {
+  await run(
+    "INSERT INTO system_status (name, `value`, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), updated_at = VALUES(updated_at)",
+    SIGNINS,
+    JSON.stringify(addSigninEvent(await signins(), event, now)),
+    now,
+  );
+}
+
+type Wanted = { wanted: number; error: LineError | null } | null | undefined;
+
+/** Connecting signs in by QR unless a saved session is kept and tried first (see requestConnect). */
+const scanFollows = async (row: Wanted) =>
+  row?.wanted !== 1 || row.error === "session" || !(await q1<{ x: number }>("SELECT 1 AS x FROM line_session WHERE name = ?", SESSION_TOKEN));
+
+/** How long pressing connect has to wait for LINE (domain/line's signinWait); null when it may go ahead now. */
+export async function connectWait(now = Date.now()): Promise<SigninWait | null> {
+  const row = await q1<{ wanted: number; error: LineError | null }>("SELECT wanted, error FROM line_connection WHERE id = 1");
+  return (await scanFollows(row)) ? signinWait(await signins(), now) : null;
+}
+
+export type ConnectAnswer = { started: true } | { started: false; wait: SigninWait | null };
+
 /**
- * False when a connection is already wanted and has not failed. After a rejected session the saved
- * sign-in is dropped (a new QR follows); after any other failure it is kept and tried first, because
- * signing in again and again can get an account restricted.
+ * Not started when a connection is already wanted and has not failed (wait null), nor when it would sign in by QR
+ * while LINE is to be left alone (the wait). After a refused session the saved sign-in is dropped (a new QR follows);
+ * after any other failure it is kept and tried first, because signing in again and again can get an account
+ * restricted.
  */
-export async function requestConnect(now = Date.now()): Promise<boolean> {
+export async function requestConnect(now = Date.now()): Promise<ConnectAnswer> {
   await ensureRow();
   return tx(async () => {
     const row = await q1<{ wanted: number; status: LineStatus; error: LineError | null }>("SELECT wanted, status, error FROM line_connection WHERE id = 1 FOR UPDATE");
-    if (row?.wanted === 1 && row.status !== "error") return false;
+    if (row?.wanted === 1 && row.status !== "error") return { started: false, wait: null };
+    const wait = (await scanFollows(row)) ? signinWait(await signins(), now) : null;
+    if (wait) return { started: false, wait };
     if (row?.wanted !== 1 || row.error === "session") await sessionClear();
     await run(
       "UPDATE line_connection SET wanted = 1, status = 'connecting', requested_at = ?, qr_url = NULL, pincode = NULL, display_name = NULL, error = NULL, contacts_asked_at = 0 WHERE id = 1",
       now,
     );
-    return true;
+    return { started: true };
   });
 }
 
@@ -108,6 +149,7 @@ export async function sessionDelete(name: string) {
   await run("DELETE FROM line_session WHERE name = ?", name);
 }
 
+/** Forgets the session, all but this device's certificate (SESSION_CERT). */
 export async function sessionClear() {
-  await run("DELETE FROM line_session");
+  await run("DELETE FROM line_session WHERE name <> ?", SESSION_CERT);
 }

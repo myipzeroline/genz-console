@@ -1,15 +1,24 @@
 import { beforeEach, describe, expect, test } from "vitest";
+import type { LineError, SigninEvent } from "@/domain/line";
 import { createRunner, type Connection, type Driver, type LoginEvents, type RunnerStore } from "./runner";
+
+/** An error the way the library throws LINE's answers. */
+const lineError = (call: string, data: Record<string, unknown>) =>
+  Object.assign(new Error(`Request internal failed, ${call} -> ${JSON.stringify(data)}`), { name: "RequestError", data });
+/** LINE's answer to too many sign-ins (its QR code INVALID_CONTEXT, which the library names wrongly). */
+const ASKED_TO_WAIT = lineError("qrCodeLogin(/acct/lgn/sq/v1)", { code: "E2EE_GROUP_TOO_MANY_MEMBERS", reason: "本人確認が一時的にできません。\nしばらくしてからもう一度お試しください。" });
+const SESSION_REFUSED = lineError("getProfile(/S4)", { code: "AUTHENTICATION_FAILED", reason: "" });
 
 /** In-memory stand-ins for the database and for LINE. */
 function world() {
-  const row: Connection = { wanted: false, status: "disconnected", requestedAt: 0, contactsAskedAt: 0 };
-  const shown: { qrUrl: string | null; pincode: string | null; displayName: string | null; error: string | null } = { qrUrl: null, pincode: null, displayName: null, error: null };
+  const row: Omit<Connection, "error"> = { wanted: false, status: "disconnected", requestedAt: 0, contactsAskedAt: 0 };
+  const shown: { qrUrl: string | null; pincode: string | null; displayName: string | null; error: LineError | null } = { qrUrl: null, pincode: null, displayName: null, error: null };
   const failures: string[] = [];
   const w = {
     failures,
     row,
     shown,
+    signins: [] as SigninEvent[],
     token: false,
     clock: 1_000_000,
     qrLogins: 0,
@@ -20,9 +29,9 @@ function world() {
     syncs: [] as number[],
     pingFails: false,
     pings: 0,
-    lose: () => {},
+    lose: (() => {}) as (error?: unknown) => void,
     succeed: (() => {}) as (name: string) => void,
-    fail: () => {},
+    fail: (() => {}) as (error?: unknown) => void,
     connect() {
       Object.assign(row, { wanted: true, status: "connecting", requestedAt: w.clock });
     },
@@ -33,10 +42,10 @@ function world() {
   const pending = () =>
     new Promise<{ displayName: string }>((resolve, reject) => {
       w.succeed = (displayName) => resolve({ displayName });
-      w.fail = () => reject(new Error("LINE said no: token=abc"));
+      w.fail = (error = new Error("LINE said no: token=abc")) => reject(error);
     });
   const store: RunnerStore = {
-    read: async () => ({ ...row }),
+    read: async () => ({ ...row, error: shown.error }),
     async update(requestedAt, patch) {
       if (requestedAt !== row.requestedAt) return;
       const { status, ...rest } = patch;
@@ -45,6 +54,7 @@ function world() {
     },
     heartbeat: async () => {},
     clearSession: async () => void (w.token = false),
+    noteSignin: async (event) => void w.signins.push(event),
   };
   const driver: Driver = {
     hasToken: async () => w.token,
@@ -60,7 +70,7 @@ function world() {
     stop: () => void w.stops++,
     listen(onLost) {
       w.listens++;
-      w.lose = () => onLost(new Error("push closed"));
+      w.lose = (error = new Error("push closed")) => onLost(error);
     },
     async ping() {
       w.pings++;
@@ -145,6 +155,48 @@ describe("connecting by QR", () => {
     await t.settle();
     expect(t.row.status).toBe("error");
   });
+
+  test("counts the PIN asked for and the sign-in that worked; a certificate that skips the PIN counts no PIN", async () => {
+    t.w.connect();
+    await t.tick();
+    t.w.events!.onQr("u");
+    t.w.events!.onPin("123456");
+    t.w.succeed("a");
+    await t.settle();
+    expect(t.w.signins).toEqual(["pin", "signed_in"]);
+    t.w.clock += 10;
+    t.w.connect();
+    await t.tick();
+    t.w.events!.onQr("u");
+    t.w.succeed("a");
+    await t.settle();
+    expect(t.w.signins).toEqual(["pin", "signed_in", "signed_in"]);
+  });
+
+  test("LINE asking to wait ends the sign-in as throttled, counted so that the next QR waits, and nothing is retried", async () => {
+    t.w.connect();
+    await t.tick();
+    t.w.events!.onQr("u");
+    t.w.events!.onPin("123456");
+    await t.settle();
+    t.w.fail(ASKED_TO_WAIT);
+    await t.settle();
+    expect(t.row.status).toBe("error");
+    expect(t.shown.error).toBe("throttled");
+    expect(t.w.signins).toEqual(["pin", "refused"]);
+    t.w.clock += 3_600_000;
+    await t.tick();
+    expect(t.w.qrLogins).toBe(1);
+  });
+
+  test("an account that does not allow signing in by QR is told so", async () => {
+    t.w.connect();
+    await t.tick();
+    t.w.fail(lineError("qrCodeLogin(/acct/lgn/sq/v1)", { code: "INVALID_STATE", reason: "ログイン許可がオフになっています" }));
+    await t.settle();
+    expect(t.shown.error).toBe("not_allowed");
+    expect(t.w.signins).toEqual([]);
+  });
 });
 
 describe("disconnecting", () => {
@@ -191,7 +243,21 @@ describe("after a restart", () => {
     expect(t.w.qrLogins).toBe(0);
   });
 
-  test("a rejected session is retried with growing pauses, then waits for the owner", async () => {
+  test("a saved session LINE refuses ends at once and waits for the owner", async () => {
+    Object.assign(t.row, { wanted: true, status: "connected" });
+    t.w.token = true;
+    await t.tick();
+    t.w.fail(SESSION_REFUSED);
+    await t.settle();
+    expect(t.row.status).toBe("error");
+    expect(t.shown.error).toBe("session");
+    t.w.clock += 3_600_000;
+    await t.tick();
+    expect(t.w.tokenLogins).toBe(1);
+    expect(t.w.qrLogins).toBe(0);
+  });
+
+  test("a saved session that cannot reach LINE is tried with growing pauses, shown as lost after five, and still tried", async () => {
     Object.assign(t.row, { wanted: true, status: "connected" });
     t.w.token = true;
     for (let attempt = 1; attempt <= 5; attempt++) {
@@ -204,10 +270,64 @@ describe("after a restart", () => {
       t.w.clock += 5_000 * 2 ** attempt;
     }
     expect(t.row.status).toBe("error");
-    expect(t.shown.error).toBe("session");
+    expect(t.shown.error).toBe("lost");
+    // Still tried by itself, the pauses growing to 15 minutes at most, "lost" shown meanwhile.
+    for (const [attempt, pause] of [
+      [6, 320_000],
+      [7, 640_000],
+      [8, 900_000],
+      [9, 900_000],
+    ]) {
+      await t.tick();
+      expect(t.w.tokenLogins).toBe(attempt);
+      expect(t.shown.error).toBe("lost");
+      t.w.fail();
+      await t.settle();
+      t.w.clock += pause - 1;
+      await t.tick();
+      expect(t.w.tokenLogins).toBe(attempt);
+      t.w.clock += 1;
+    }
     await t.tick();
-    expect(t.w.tokenLogins).toBe(5);
+    t.w.succeed("a");
+    await t.settle();
+    expect(t.row.status).toBe("connected");
+    expect(t.shown.error).toBeNull();
+    expect(t.w.token).toBe(true);
     expect(t.w.qrLogins).toBe(0);
+  });
+
+  test("a connection shown as lost goes on trying with the saved session; other errors wait for the owner", async () => {
+    Object.assign(t.row, { wanted: true, status: "error" });
+    t.shown.error = "lost";
+    t.w.token = true;
+    await t.tick();
+    expect(t.w.tokenLogins).toBe(1);
+    expect(t.row.status).toBe("error");
+    t.w.succeed("a");
+    await t.settle();
+    expect(t.row.status).toBe("connected");
+
+    const u = world();
+    Object.assign(u.row, { wanted: true, status: "error" });
+    u.shown.error = "login";
+    u.w.token = true;
+    await u.tick();
+    expect(u.w.tokenLogins + u.w.qrLogins).toBe(0);
+  });
+
+  test("signing in with the saved session that hangs is tried again, the session kept", async () => {
+    Object.assign(t.row, { wanted: true, status: "connected" });
+    t.w.token = true;
+    await t.tick();
+    t.w.clock += 180_001;
+    await t.tick();
+    expect(t.w.stops).toBe(1);
+    expect(t.row.status).toBe("connecting");
+    expect(t.w.token).toBe(true);
+    t.w.clock += 10_000;
+    await t.tick();
+    expect(t.w.tokenLogins).toBe(2);
   });
 
   test("a half-finished QR login is not restarted by itself", async () => {
@@ -289,19 +409,41 @@ describe("while connected", () => {
     expect(t.row.status).toBe("connecting");
   });
 
-  test("a connection that keeps dropping ends in an error instead of looping", async () => {
+  test("a connection that keeps dropping is shown as lost after five drops in a row, and still signed in again with the saved session", async () => {
     await connected();
-    for (let i = 0; i < 5; i++) {
+    for (let drop = 1; drop <= 5; drop++) {
       await t.tick();
       t.w.lose();
       await t.settle();
-      t.w.clock += 600_000;
+      t.w.clock += 5_000 * 2 ** drop - 1;
+      await t.tick(); // too soon
+      expect(t.w.tokenLogins).toBe(drop - 1);
+      t.w.clock += 1;
+      if (drop === 5) break;
       await t.tick();
       t.w.succeed("a");
       await t.settle();
     }
     expect(t.row.status).toBe("error");
     expect(t.shown.error).toBe("lost");
+    await t.tick();
+    t.w.succeed("a");
+    await t.settle();
+    expect(t.row.status).toBe("connected");
+    expect(t.w.token).toBe(true);
+    expect(t.w.qrLogins).toBe(1);
+  });
+
+  test("LINE ending the session while connected asks the owner for a new QR", async () => {
+    await connected();
+    await t.tick();
+    t.w.lose(SESSION_REFUSED);
+    await t.settle();
+    expect(t.row.status).toBe("error");
+    expect(t.shown.error).toBe("session");
+    t.w.clock += 3_600_000;
+    await t.tick();
+    expect(t.w.tokenLogins).toBe(0);
   });
 
   test("a connection that proves healthy forgets earlier drops", async () => {

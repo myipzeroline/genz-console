@@ -523,6 +523,10 @@ export const manual: Manual = {
           href: "/line",
           title: "Connect LINE (owner)",
           what: "Connects the team's LINE account and chooses which contacts' chats are saved: the banks' LINE accounts (used to match money coming in) and customers (shown in LINE messages).",
+          careful: [
+            "Don't connect again and again in a short time: each PIN typed is an identity check LINE counts, and after too many it holds sign-ins for a day or two. The system pauses scanning by itself and says when you can connect again.",
+            "Disconnect only when needed: when LINE cannot be reached, the system reconnects by itself with the saved sign-in, with no new scan.",
+          ],
         },
       ],
     },
