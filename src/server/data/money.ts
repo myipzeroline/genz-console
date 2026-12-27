@@ -1,4 +1,5 @@
 import "server-only";
+import { staffNotesReady } from "./staff-notes";
 import { io } from "next/cache";
 import { maskAccount } from "@/domain/banks";
 import type { Identity } from "@/domain/blocklist";
@@ -109,12 +110,6 @@ type NoticeRow = {
 
 type Candidate = { id: number; ref: string | null; user_id: number; amount: number; status: string; created_at: number; phone: string | null };
 
-/** Whether deposits have the column of what staff typed with one they credited by hand (migration 40); once true, kept. */
-let staffNotesSeen = false;
-async function staffNotesReady(): Promise<boolean> {
-  if (!staffNotesSeen) staffNotesSeen = await tolerateMissingColumn(async () => (await q("SELECT staff_note FROM deposits LIMIT 0"), true), false);
-  return staffNotesSeen;
-}
 
 /**
  * The deposits list: deposits members made, each with the money that came in for it (from LINE, or the QR
