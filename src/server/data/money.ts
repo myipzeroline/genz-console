@@ -17,10 +17,11 @@ import { requestRef } from "@/domain/reference";
 import { moveFigures, type MoveTally } from "@/domain/move-figures";
 import { serverI18n } from "@/i18n/server";
 import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/withdrawals";
-import { q, tolerateMissingTable } from "@/server/db";
+import { q, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { activeGateways } from "@/server/payments/gateways";
 import { blockedAmong } from "@/server/services/blocklist";
 import { payoutAccounts } from "@/server/services/banks";
+import { isNoBonusNote } from "@/domain/promo-bonus";
 import { depositsAwaiting, depositsToCheck, withdrawalsWaiting } from "@/server/services/finance";
 import { can } from "@/server/services/employee-auth";
 import { payoutGateways } from "@/server/services/payouts";
@@ -108,6 +109,13 @@ type NoticeRow = {
 
 type Candidate = { id: number; ref: string | null; user_id: number; amount: number; status: string; created_at: number; phone: string | null };
 
+/** Whether deposits have the column of what staff typed with one they credited by hand (migration 40); once true, kept. */
+let staffNotesSeen = false;
+async function staffNotesReady(): Promise<boolean> {
+  if (!staffNotesSeen) staffNotesSeen = await tolerateMissingColumn(async () => (await q("SELECT staff_note FROM deposits LIMIT 0"), true), false);
+  return staffNotesSeen;
+}
+
 /**
  * The deposits list: deposits members made, each with the money that came in for it (from LINE, or the QR
  * payment), and money in from LINE no deposit took, newest first. It opens on what waits to be checked while
@@ -120,7 +128,7 @@ export async function getDepositsPage(params: Params) {
   // What waits, as the menu counts it (the two together): it opens on what is to check, else on what is not paid yet.
   const [toCheck, awaiting] = await Promise.all([depositsToCheck(), depositsAwaiting()]);
   const filter = parseMoneyList(params, DEPOSIT_VIEWS, toCheck > 0 ? "review" : awaiting > 0 ? "awaiting" : "all", now);
-  const w = depositWhere(filter);
+  const w = depositWhere(filter, { staffNotes: await staffNotesReady() });
   const keys = await pageOf(
     [
       ...(w.deposits
@@ -166,6 +174,13 @@ export async function getDepositsPage(params: Params) {
         )
       : Promise.resolve([]),
   ]);
+  // What staff typed with a deposit they credited by hand (migration 40; none before it).
+  const staffNotes = new Map(
+    (dIds.length
+      ? await tolerateMissingColumn(() => q<{ id: number; staff_note: string }>("SELECT id, staff_note FROM deposits WHERE id IN (?) AND staff_note IS NOT NULL", dIds), [])
+      : []
+    ).map((r) => [Number(r.id), r.staff_note] as const),
+  );
 
   // Money in waiting for review: the deposits of its account near its time it could belong to (as the matching does).
   const waiting = notices.filter((n) => n.status === "review" && n.amount !== null && n.bank_account_id !== null);
@@ -213,8 +228,9 @@ export async function getDepositsPage(params: Params) {
       phone: view.phone(d.phone),
       blocked: blocked.has(Number(d.user_id)),
       status: d.status,
-      /** how the money came in: a QR payment, matched from the bank's LINE message, or checked by staff */
-      channel: gateway ? ("qr" as const) : d.n_id !== null ? ("line" as const) : ("bank" as const),
+      /** how the money came in: a QR payment, matched from the bank's LINE message, checked by staff, or credited by staff by hand */
+      // A deposit staff credited by hand from the member page (not a QR deposit of the member's) says so.
+      channel: gateway ? ("qr" as const) : d.n_id !== null ? ("line" as const) : staffNotes.has(Number(d.id)) ? ("staff" as const) : ("bank" as const),
       amount: Number(d.amount),
       bonus: Number(d.bonus ?? 0),
       promo: d.promotion_id !== null,
@@ -239,6 +255,10 @@ export async function getDepositsPage(params: Params) {
       gatewayStatus: d.gateway_status,
       slip: d.slip,
       note: d.note,
+      /** a deposit staff credited by hand (the member page's "ฝาก (พร้อมโปร)"): what they typed with it, the bank's reference */
+      staffNote: staffNotes.get(Number(d.id)) ?? null,
+      /** credited without its promotion's bonus: why (the guard's line, an unread game, or the promotion's own rules) */
+      noBonus: d.status === "approved" && isNoBonusNote(d.note) ? d.note : null,
       createdAt: Number(d.created_at),
       creditedAt: d.status === "approved" ? Number(d.reviewed_at ?? d.n_at ?? d.created_at) : null,
       receivedAt: d.n_at === null ? null : Number(d.n_at),
@@ -351,7 +371,7 @@ export async function getWithdrawalsPage(params: Params) {
   const shown = keys.slice(0, filter.per);
   const wIds = ids(shown, "w");
   const payer = can(viewer, "finance.withdraw");
-  const [rows, gateways, payFrom] = await Promise.all([
+  const [rows, gateways, payFrom, cuts] = await Promise.all([
     wIds.length
       ? q<WithdrawalRow>(
           `SELECT w.id, w.ref, w.user_id, w.amount, w.status, w.bank_code, w.bank_account, w.bank_name, w.note, w.created_at, w.reviewed_at, w.reviewed_by,
@@ -368,7 +388,12 @@ export async function getWithdrawalsPage(params: Params) {
     // Gateways that can pay (each waiting row keeps the ones that serve its member, bank and amount).
     payer ? tolerateMissingTable(() => activeGateways(), []) : Promise.resolve([]),
     payer ? payoutAccounts() : Promise.resolve([]),
+    // Credit the member site cut above a withdrawal cap as the withdrawal was made (migration 40; none before it).
+    wIds.length
+      ? tolerateMissingColumn(() => q<{ id: number; cap_cut: number }>("SELECT id, cap_cut FROM withdrawals WHERE id IN (?) AND cap_cut > 0", wIds), [])
+      : Promise.resolve([]),
   ]);
+  const cutOf = new Map(cuts.map((c) => [Number(c.id), Number(c.cap_cut)]));
   const people = new Map<number, Identity>(
     rows.map((w) => [Number(w.user_id), { phone: w.phone, bankCode: w.u_bank, bankAccount: w.u_account, name: w.name, bankName: w.u_bank_name }]),
   );
@@ -420,6 +445,8 @@ export async function getWithdrawalsPage(params: Params) {
           paidFrom: w.f_bank ? { bankCode: w.f_bank, last4: (w.f_no ?? "").slice(-4) } : null,
           paid: w.payout_paid === null ? null : Number(w.payout_paid),
           fee: w.payout_fee === null ? null : Number(w.payout_fee),
+          /** credit cut above the member's withdrawal cap with this withdrawal (never paid; null for none) */
+          capCut: cutOf.get(Number(w.id)) ?? null,
           transferRef: w.transfer_ref,
           slip: w.slip,
           note: w.note,

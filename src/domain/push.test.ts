@@ -18,7 +18,7 @@ describe("what a member's phone says", () => {
     expect(pushMessage("withdraw_no", { amount: 200000 }, "lo").url).toBe("/lo/wallet");
     expect(pushMessage("deposit_no", { amount: 30000 }, "km").url).toBe("/km/wallet");
     for (const lang of ["th", "en", "km", "lo"] as const)
-      for (const kind of ["deposit_ok", "deposit_held", "deposit_no", "withdraw_ok", "withdraw_no"] as const) {
+      for (const kind of ["deposit_ok", "deposit_held", "deposit_nobonus", "deposit_nocheck", "deposit_nopromo", "deposit_bonus", "deposit_no", "withdraw_ok", "withdraw_no"] as const) {
         const m = pushMessage(kind, { amount: 100 }, lang);
         expect(m.title.length, `${kind} ${lang}`).toBeGreaterThan(3);
         expect(m.body.length, `${kind} ${lang}`).toBeGreaterThan(3);
@@ -34,6 +34,48 @@ describe("what a member's phone says", () => {
       tag: "deposit",
     });
     expect(pushMessage("deposit_held", { amount: 50000, line: 1050 }, "en").body).toContain("under ฿10.50");
+  });
+
+  test("a deposit credited without its promotion's bonus says why: the balance was at or above the line when it arrived", () => {
+    expect(pushMessage("deposit_nobonus", { amount: 150000, line: 300 }, "th")).toEqual({
+      title: "เงินเข้าแล้ว ฿1,500 (ไม่ได้โบนัส)",
+      body: "ตอนยอดเข้า ยอดเงินของคุณมี ฿3 ขึ้นไป จึงไม่ได้รับโบนัสโปรโมชั่น",
+      url: "/",
+      tag: "deposit",
+    });
+    expect(pushMessage("deposit_nobonus", { amount: 150000, line: 300 }, "en")).toEqual({
+      title: "Deposit credited: ฿1,500 (no bonus)",
+      body: "Your balance was ฿3 or more when it arrived, so the promotion's bonus wasn't added.",
+      url: "/en",
+      tag: "deposit",
+    });
+  });
+
+  test("a deposit credited without its bonus because the games' credit could not be read says so, not that the balance was too high", () => {
+    expect(pushMessage("deposit_nocheck", { amount: 150000 }, "th").body).toBe(
+      "ตอนยอดเข้า ตรวจเครดิตใน Pussy888 / 918Kiss ของคุณไม่ได้ จึงไม่ได้รับโบนัสโปรโมชั่น ถ้าไม่ถูกต้องติดต่อแอดมิน",
+    );
+    expect(pushMessage("deposit_nocheck", { amount: 150000 }, "lo").url).toBe("/lo");
+  });
+
+  test("a deposit credited without its bonus because it didn't meet the promotion's terms says so", () => {
+    expect(pushMessage("deposit_nopromo", { amount: 100_37 }, "en")).toEqual({
+      title: "Deposit credited: ฿100.37 (no bonus)",
+      body: "It didn't meet the promotion's terms when it arrived, so the bonus wasn't added. Contact us if this is wrong.",
+      url: "/en",
+      tag: "deposit",
+    });
+    expect(pushMessage("deposit_nopromo", { amount: 200_00 }, "th").title).toBe("เงินเข้าแล้ว ฿200 (ไม่ได้โบนัส)");
+  });
+
+  test("a bonus staff give a credited deposit later says what it is and for which deposit", () => {
+    expect(pushMessage("deposit_bonus", { amount: 200_00, bonus: 100_00 }, "th")).toEqual({
+      title: "ได้รับโบนัสแล้ว ฿100",
+      body: "โบนัสโปรโมชั่นของยอดฝาก ฿200 เข้าเครดิตของคุณแล้ว",
+      url: "/",
+      tag: "deposit",
+    });
+    expect(pushMessage("deposit_bonus", { amount: 200_00, bonus: 100_00 }, "en").title).toBe("Bonus added: ฿100");
   });
 
   test("a device saved in a language the site doesn't have gets Thai", () => {

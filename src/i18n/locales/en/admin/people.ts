@@ -83,9 +83,12 @@ export const people: typeof th = {
       condition: "Condition",
       none: "None",
       since: "since {time}",
+      cap: "Withdrawal cap ฿{total} · withdrawn ฿{withdrawn} · ฿{left} left",
+      capWas: "Withdrawal cap ฿{amount}",
       sources: {
         promotion: "Promotion",
         cashback: "Cashback",
+        affiliate: "Referral",
         activity: "Activity",
       },
       status: {
@@ -388,6 +391,9 @@ export const people: typeof th = {
       "tournament.pay": "Paid a tournament prize",
       "tournament.skip": "Skipped a tournament prize",
       "deposit.approve": "Approved deposit",
+      "deposit.staff": "Credited a deposit by hand",
+      "deposit.nobonus": "Deposit credited without its bonus",
+      "deposit.bonus_late": "Promotion given late (staff)",
       "games.sync": "Sync games",
       "games.product": "Turn provider on/off",
       "settings.amb": "Set the AMB credit alert line",

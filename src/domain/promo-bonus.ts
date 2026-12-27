@@ -1,0 +1,107 @@
+/**
+ * A deposit promotion's money, worked out the one way the approval pays it: the bonus, the turnover it asks, and the
+ * withdrawal cap it brings (credit-guard withdrawCap). Plus the rules for a deposit staff credit by hand with one
+ * (the member page's "ฝาก (พร้อมโปร)"). Satang throughout. Pure.
+ */
+import { withdrawCap } from "./credit-guard";
+
+/** The bonus a promotion pays on a deposit: its percent of the deposit, rounded down, up to its most (0: no most). */
+export function promoBonus(amount: number, p: { bonusPercent: number; maxBonus: number }): number {
+  if (!(p.bonusPercent > 0) || !(amount > 0)) return 0;
+  const bonus = Math.floor((amount * p.bonusPercent) / 100);
+  return p.maxBonus > 0 ? Math.min(bonus, p.maxBonus) : bonus;
+}
+
+/**
+ * The withdrawal cap a promotion's bonus brings (satang; null for none): the deposit times its multiple, its fixed
+ * most, or the tighter of the two when both are set; never below the deposit credited (`credited`: a bank transfer's
+ * tail of satang over what the member asked is their own money, never cut).
+ */
+export function promoCap(amount: number, p: { withdrawCapX: number; withdrawCapMax: number }, credited = amount): number | null {
+  const byMultiple = withdrawCap(amount, p.withdrawCapX);
+  const fixed = Number.isSafeInteger(p.withdrawCapMax) && p.withdrawCapMax > 0 ? p.withdrawCapMax : null;
+  const tighter = byMultiple === null ? fixed : fixed === null ? byMultiple : Math.min(byMultiple, fixed);
+  return tighter === null ? null : Math.max(tighter, credited);
+}
+
+/** How a deposit credited without its promotion's bonus is noted (staff read it on the deposits list): why. */
+export const NO_BONUS_PREFIX = "ไม่ได้โบนัส: ";
+export const noBonusNote = (why: string) => `${NO_BONUS_PREFIX}${why}`.slice(0, 255);
+export const isNoBonusNote = (note: string | null | undefined): boolean => typeof note === "string" && note.startsWith(NO_BONUS_PREFIX);
+
+/** How long after a deposit is credited staff may still give it a promotion it didn't get (ให้โปรย้อนหลัง). */
+export const LATE_BONUS_DAYS = 7;
+
+/**
+ * Why a deposit can't be given a promotion late, or null: it must be the member's, credited, with no bonus and no
+ * promotion claimed on it, within LATE_BONUS_DAYS of being credited, in the balance (not still held credit, which
+ * the member tops up once free), and nothing withdrawn since (the money a bonus rides on must still be in play).
+ */
+export function lateBonusProblem(
+  d: { mine: boolean; status: string; bonus: number; claimed: boolean; held: boolean; creditedAt: number | null },
+  o: { now: number; withdrawnSince: boolean },
+): "gone" | "old" | "held" | "withdrawn" | null {
+  if (!d.mine || d.status !== "approved" || d.bonus > 0 || d.claimed || d.creditedAt === null) return "gone";
+  if (o.now - d.creditedAt > LATE_BONUS_DAYS * 86_400_000) return "old";
+  if (d.held) return "held";
+  return o.withdrawnSince ? "withdrawn" : null;
+}
+
+/** Why a promotion's rules can't all be met, or null: a first deposit can't come after days away, nor end a streak. */
+export function promoComboProblem(p: { firstDepositOnly: boolean; awayDays: number; streakDays: number }): "firstAway" | "firstStreak" | null {
+  if (!p.firstDepositOnly) return null;
+  if (p.awayDays > 0) return "firstAway";
+  return p.streakDays > 0 ? "firstStreak" : null;
+}
+
+/** Why staff can't credit a deposit with this promotion for this member, or null: a first-deposit one once they deposited. */
+export const promoUnavailable = (p: { firstDepositOnly: boolean }, o: { deposited: boolean }): "firstOnly" | null =>
+  p.firstDepositOnly && o.deposited ? "firstOnly" : null;
+
+/** Whether a promotion's fixed withdrawal most is below its minimum deposit: no deposit could take it (credit-guard depositOverMost). */
+export function capMaxBelowMin(p: { withdrawCapMax: number; minDeposit: number }): boolean {
+  return p.withdrawCapMax > 0 && p.withdrawCapMax < p.minDeposit;
+}
+
+/**
+ * What a deposit with this promotion comes to (null: none): the bonus, the turnover on deposit + bonus, and the
+ * withdrawal cap (promoCap; null for none). `asked`: what the member asked to deposit, where a bank transfer added
+ * its tail of satang (payments/rules askedAmount): the bonus and cap are on it, as the approval pays them.
+ */
+export function depositPreview(
+  amount: number,
+  p: { bonusPercent: number; maxBonus: number; turnoverX: number; withdrawCapX: number; withdrawCapMax: number } | null,
+  asked = amount,
+): { bonus: number; turnover: number; cap: number | null } {
+  if (!p) return { bonus: 0, turnover: 0, cap: null };
+  const bonus = promoBonus(asked, p);
+  return { bonus, turnover: (amount + bonus) * Math.max(0, p.turnoverX), cap: promoCap(asked, p, amount) };
+}
+
+export type StaffDepositProblem = "amount" | "range" | "account" | "note";
+
+/** Why this amount can't be a deposit, or null: a positive amount in whole satang within the limits. */
+export function depositAmountProblem(units: number, limits: { min: number; max: number }): "amount" | "range" | null {
+  if (!Number.isSafeInteger(units) || units <= 0) return "amount";
+  return units < limits.min || units > limits.max ? "range" : null;
+}
+
+/**
+ * Why a deposit staff credit by hand can't be saved, or null: a positive amount in whole satang, within the site's
+ * deposit limits; where the money came in: for the member's own QR deposit
+ * (`qrLinked`, its account stays), through the payment gateway (`viaGateway`, no site account), or one of the site's
+ * active deposit accounts (chosen when there are any; never an account outside them); a reason of 3 or more
+ * characters (the bank's reference, say).
+ */
+export function staffDepositProblem(
+  v: { units: number; accountId: number | null; viaGateway: boolean; qrLinked: boolean; note: string },
+  limits: { min: number; max: number; accounts: readonly number[] },
+): StaffDepositProblem | null {
+  const amount = depositAmountProblem(v.units, limits);
+  if (amount) return amount;
+  const chosen = v.accountId !== null;
+  if (chosen && !limits.accounts.includes(v.accountId!)) return "account";
+  if (v.qrLinked || v.viaGateway ? chosen : limits.accounts.length > 0 && !chosen) return "account";
+  if (v.note.trim().length < 3) return "note";
+  return null;
+}

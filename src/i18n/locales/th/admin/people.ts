@@ -82,9 +82,12 @@ export const people = {
       condition: "เงื่อนไข",
       none: "ไม่ติดเงื่อนไข",
       since: "ตั้งแต่ {time}",
+      cap: "อั้นถอน ฿{total} · ถอนไปแล้ว ฿{withdrawn} · ถอนได้อีก ฿{left}",
+      capWas: "อั้นถอน ฿{amount}",
       sources: {
         promotion: "โปรโมชั่น",
         cashback: "คืนยอดเสีย",
+        affiliate: "ค่าแนะนำเพื่อน",
         activity: "กิจกรรม",
       },
       status: {
@@ -386,6 +389,9 @@ export const people = {
       "tournament.pay": "จ่ายรางวัลทัวร์นาเมนต์",
       "tournament.skip": "ข้ามรางวัลทัวร์นาเมนต์",
       "deposit.approve": "อนุมัติฝาก",
+      "deposit.staff": "เติมเครดิตแบบฝาก (พนักงาน)",
+      "deposit.nobonus": "ฝากเข้าแต่ไม่ได้โบนัส",
+      "deposit.bonus_late": "ให้โปรย้อนหลัง (พนักงาน)",
       "games.sync": "ซิงค์รายการเกมส์",
       "games.product": "เปิด/ปิดค่ายเกมส์",
       "settings.amb": "ตั้งยอดแจ้งเตือนเครดิต AMB",

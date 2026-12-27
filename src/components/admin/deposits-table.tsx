@@ -121,9 +121,13 @@ function DepositRow({ no, r, d, t, manage }: { no: number; r: Deposit; d: Deposi
       <Td align="right">
         <Figures
           rows={[
-            { label: dp.requested, value: <Money satang={r.amount} />, strong: true },
+            { label: r.channel === "staff" ? dp.credited : dp.requested, value: <Money satang={r.amount} />, strong: true },
             ...(r.received !== null ? [{ label: dp.received, value: <Money satang={r.received} /> }] : []),
             ...(r.bonus > 0 ? [{ label: dp.bonus, value: <Money satang={r.bonus} /> }] : []),
+            // Credited by staff by hand: what they typed with it (the bank's reference).
+            ...(r.staffNote ? [{ label: dp.staffNote, value: <span className="text-ink-2">{r.staffNote}</span> }] : []),
+            // Credited without its promotion's bonus (the credit guard's line, an unread game, the promotion's rules), and why.
+            ...(r.noBonus ? [{ label: dp.bonus, value: <span className="text-warning">{r.noBonus}</span> }] : []),
           ]}
         />
       </Td>

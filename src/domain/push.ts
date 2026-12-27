@@ -5,9 +5,24 @@
 
 export const PUSH_LANGS = ["th", "en", "km", "lo"] as const;
 export type PushLang = (typeof PUSH_LANGS)[number];
-/** deposit_held: credited to held credit while the member is under a condition (credit-guard), topped up once free */
-export type PushKind = "deposit_ok" | "deposit_held" | "deposit_no" | "withdraw_ok" | "withdraw_no";
-/** `line`: deposit_held, the credit the member must fall under before topping it up */
+/**
+ * deposit_held: credited to held credit while the member is under a condition (credit-guard), topped up once free;
+ * deposit_nobonus: credited without its promotion's bonus, the member's credit being at or above the line then;
+ * deposit_nocheck: credited without it because the games' credit could not be read then;
+ * deposit_nopromo: credited without it because the deposit didn't meet the promotion's terms then;
+ * deposit_bonus: a promotion's bonus staff gave a deposit already credited (ให้โปรย้อนหลัง)
+ */
+export type PushKind =
+  | "deposit_ok"
+  | "deposit_held"
+  | "deposit_nobonus"
+  | "deposit_nocheck"
+  | "deposit_nopromo"
+  | "deposit_bonus"
+  | "deposit_no"
+  | "withdraw_ok"
+  | "withdraw_no";
+/** `line`: deposit_held, the credit the member must fall under before topping it up; deposit_nobonus, the line */
 export type PushVars = { amount: number; bonus?: number; line?: number };
 export interface PushMessage {
   title: string;
@@ -50,6 +65,51 @@ const WORDS: Record<PushKind, Record<PushLang, Words>> = {
     km: { title: "ប្រាក់ចូលហើយ {amount} (ក្រេឌីតរង់ចាំបញ្ចូល)", body: "អ្នកកំពុងជាប់លក្ខខណ្ឌ បញ្ចូលបាននៅទំព័រដើម ពេលសមតុល្យនៅសល់តិចជាង {line}" },
     lo: { title: "ເງິນເຂົ້າແລ້ວ {amount} (ເຄຣດິດລໍຖ້າເຕີມ)", body: "ທ່ານຕິດເງື່ອນໄຂຢູ່ ກົດເຕີມໄດ້ທີ່ໜ້າທຳອິດເມື່ອຍອດເງິນເຫຼືອໜ້ອຍກວ່າ {line}" },
   },
+  deposit_nobonus: {
+    th: { title: "เงินเข้าแล้ว {amount} (ไม่ได้โบนัส)", body: "ตอนยอดเข้า ยอดเงินของคุณมี {line} ขึ้นไป จึงไม่ได้รับโบนัสโปรโมชั่น" },
+    en: { title: "Deposit credited: {amount} (no bonus)", body: "Your balance was {line} or more when it arrived, so the promotion's bonus wasn't added." },
+    km: {
+      title: "ប្រាក់ចូលហើយ {amount} (គ្មានប្រាក់រង្វាន់)",
+      body: "សមតុល្យរបស់អ្នកមាន {line} ឬច្រើនជាងនេះ ពេលប្រាក់ចូល ដូច្នេះមិនបានបន្ថែមប្រាក់រង្វាន់ប្រូម៉ូសិនទេ",
+    },
+    lo: { title: "ເງິນເຂົ້າແລ້ວ {amount} (ບໍ່ໄດ້ໂບນັດ)", body: "ຕອນຍອດເຂົ້າ ຍອດເງິນຂອງທ່ານມີ {line} ຂຶ້ນໄປ ຈຶ່ງບໍ່ໄດ້ຮັບໂບນັດໂປຣໂມຊັນ" },
+  },
+  deposit_nocheck: {
+    th: {
+      title: "เงินเข้าแล้ว {amount} (ไม่ได้โบนัส)",
+      body: "ตอนยอดเข้า ตรวจเครดิตใน Pussy888 / 918Kiss ของคุณไม่ได้ จึงไม่ได้รับโบนัสโปรโมชั่น ถ้าไม่ถูกต้องติดต่อแอดมิน",
+    },
+    en: {
+      title: "Deposit credited: {amount} (no bonus)",
+      body: "We couldn't check your Pussy888 / 918Kiss credit when it arrived, so the promotion's bonus wasn't added. Contact us if this is wrong.",
+    },
+    km: {
+      title: "ប្រាក់ចូលហើយ {amount} (គ្មានប្រាក់រង្វាន់)",
+      body: "មិនអាចពិនិត្យក្រេឌីត Pussy888 / 918Kiss របស់អ្នកបានពេលប្រាក់ចូល ដូច្នេះមិនបានបន្ថែមប្រាក់រង្វាន់ប្រូម៉ូសិនទេ សូមទាក់ទងយើង បើមិនត្រឹមត្រូវ",
+    },
+    lo: {
+      title: "ເງິນເຂົ້າແລ້ວ {amount} (ບໍ່ໄດ້ໂບນັດ)",
+      body: "ຕອນຍອດເຂົ້າ ກວດເຄຣດິດໃນ Pussy888 / 918Kiss ຂອງທ່ານບໍ່ໄດ້ ຈຶ່ງບໍ່ໄດ້ຮັບໂບນັດໂປຣໂມຊັນ ຖ້າບໍ່ຖືກຕ້ອງຕິດຕໍ່ແອັດມິນ",
+    },
+  },
+  deposit_nopromo: {
+    th: { title: "เงินเข้าแล้ว {amount} (ไม่ได้โบนัส)", body: "ยอดฝากนี้ไม่เข้าเงื่อนไขโปรโมชั่นตอนยอดเข้า จึงไม่ได้รับโบนัส ถ้าไม่ถูกต้องติดต่อแอดมิน" },
+    en: {
+      title: "Deposit credited: {amount} (no bonus)",
+      body: "It didn't meet the promotion's terms when it arrived, so the bonus wasn't added. Contact us if this is wrong.",
+    },
+    km: {
+      title: "ប្រាក់ចូលហើយ {amount} (គ្មានប្រាក់រង្វាន់)",
+      body: "ការដាក់ប្រាក់នេះមិនត្រូវលក្ខខណ្ឌប្រូម៉ូសិនពេលប្រាក់ចូល ដូច្នេះមិនបានបន្ថែមប្រាក់រង្វាន់ទេ សូមទាក់ទងយើង បើមិនត្រឹមត្រូវ",
+    },
+    lo: { title: "ເງິນເຂົ້າແລ້ວ {amount} (ບໍ່ໄດ້ໂບນັດ)", body: "ຍອດຝາກນີ້ບໍ່ເຂົ້າເງື່ອນໄຂໂປຣໂມຊັນຕອນຍອດເຂົ້າ ຈຶ່ງບໍ່ໄດ້ຮັບໂບນັດ ຖ້າບໍ່ຖືກຕ້ອງຕິດຕໍ່ແອັດມິນ" },
+  },
+  deposit_bonus: {
+    th: { title: "ได้รับโบนัสแล้ว {bonus}", body: "โบนัสโปรโมชั่นของยอดฝาก {amount} เข้าเครดิตของคุณแล้ว" },
+    en: { title: "Bonus added: {bonus}", body: "The promotion's bonus for your deposit of {amount} is in your credit." },
+    km: { title: "បានបន្ថែមប្រាក់រង្វាន់ {bonus}", body: "ប្រាក់រង្វាន់ប្រូម៉ូសិនសម្រាប់ការដាក់ប្រាក់ {amount} របស់អ្នក ចូលក្រេឌីតហើយ" },
+    lo: { title: "ໄດ້ຮັບໂບນັດແລ້ວ {bonus}", body: "ໂບນັດໂປຣໂມຊັນຂອງຍອດຝາກ {amount} ເຂົ້າເຄຣດິດຂອງທ່ານແລ້ວ" },
+  },
   deposit_no: {
     th: { title: "รายการฝาก {amount} ไม่ผ่าน", body: "แตะเพื่อดูเหตุผลและสิ่งที่ต้องทำในหน้ากระเป๋าเงิน" },
     en: { title: "Deposit of {amount} not accepted", body: "Tap to see why and what to do, in your wallet." },
@@ -70,8 +130,28 @@ const WORDS: Record<PushKind, Record<PushLang, Words>> = {
   },
 };
 
-const PAGE: Record<PushKind, string> = { deposit_ok: "/", deposit_held: "/", deposit_no: "/wallet", withdraw_ok: "/wallet", withdraw_no: "/wallet" };
-const TAG: Record<PushKind, string> = { deposit_ok: "deposit", deposit_held: "deposit", deposit_no: "deposit", withdraw_ok: "withdraw", withdraw_no: "withdraw" };
+const PAGE: Record<PushKind, string> = {
+  deposit_ok: "/",
+  deposit_held: "/",
+  deposit_nobonus: "/",
+  deposit_nocheck: "/",
+  deposit_nopromo: "/",
+  deposit_bonus: "/",
+  deposit_no: "/wallet",
+  withdraw_ok: "/wallet",
+  withdraw_no: "/wallet",
+};
+const TAG: Record<PushKind, string> = {
+  deposit_ok: "deposit",
+  deposit_held: "deposit",
+  deposit_nobonus: "deposit",
+  deposit_nocheck: "deposit",
+  deposit_nopromo: "deposit",
+  deposit_bonus: "deposit",
+  deposit_no: "deposit",
+  withdraw_ok: "withdraw",
+  withdraw_no: "withdraw",
+};
 
 export function pushMessage(kind: PushKind, vars: PushVars, lang: PushLang): PushMessage {
   const w = WORDS[kind][lang];

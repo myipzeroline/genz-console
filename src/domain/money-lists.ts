@@ -175,9 +175,10 @@ const exactly = (s: MoneySearch | null) => s !== null && s.text === "" && (s.id 
  * The deposits list's two parts: deposits `d` (with members `u` and the money in matched to each, `n`), and
  * money in from LINE `n` that no deposit took. null: that part has nothing for this view or search. The
  * waiting views (to check, not paid yet: what the menu counts) ignore the period, so nothing counted
- * hides, and so does a deposit's number.
+ * hides, and so does a deposit's number. `staffNotes`: the column of what staff typed with a deposit they credited
+ * by hand exists (migration 40), so a search reads it too.
  */
-export function depositWhere(f: MoneyList<DepositView>): { deposits: Where | null; notices: Where | null } {
+export function depositWhere(f: MoneyList<DepositView>, o: { staffNotes?: boolean } = {}): { deposits: Where | null; notices: Where | null } {
   const s = parseMoneySearch(f.search, "DP");
   const exact = exactly(s);
   const period = f.view !== "review" && f.view !== "awaiting" && !exact;
@@ -189,7 +190,7 @@ export function depositWhere(f: MoneyList<DepositView>): { deposits: Where | nul
       id: "d.id",
       refs: ["d.ref", "d.gateway_ref", "d.gateway_txn_id"],
       amount: ["d.amount"],
-      text: ["u.name", "u.phone", "d.ref", "d.gateway_txn_id", "d.gateway_ref", "n.from_name", "n.from_account"],
+      text: ["u.name", "u.phone", "d.ref", "d.gateway_txn_id", "d.gateway_ref", "n.from_name", "n.from_account", ...(o.staffNotes ? ["d.staff_note"] : [])],
     });
   const nSearch = s && anyOf({ ...s, id: null }, { amount: ["n.amount"], text: ["n.from_name", "n.from_account", "n.account_hint"] });
   return {

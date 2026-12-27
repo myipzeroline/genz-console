@@ -1067,6 +1067,29 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE users ADD KEY IF NOT EXISTS users_signup_source (signup_source_id, created_at)",
     ],
   },
+  {
+    // The promotions WinMega's back office added (its migrations 41 to 44, in one here). Withdrawal caps (อั้นถอน,
+    // domain/credit-guard.ts): the multiple a promotion or coupon sets (0: none; claimed cashback's and referral
+    // earnings' are settings), a promotion's fixed most (satang; 0: none; the tighter of the two applies,
+    // domain/promo-bonus promoCap), the cap kept with the condition a bonus starts (and in its history), and the credit
+    // a withdrawal cut off above it. Whether a promotion goes only with a member's first deposit. On deposits: what the
+    // member asked for before a bank transfer's tail (a promotion is judged on it, payments/rules askedAmount), and
+    // what staff typed with a deposit they credited by hand (the member page's "ฝาก (พร้อมโปร)", the bank's
+    // reference). The member site reads and writes them too, and tolerates their absence.
+    version: 40,
+    name: "promotions: withdrawal caps, first deposit only, deposits credited by hand",
+    statements: [
+      "ALTER TABLE promotions ADD COLUMN IF NOT EXISTS withdraw_cap_x INT NOT NULL DEFAULT 0",
+      "ALTER TABLE promotions ADD COLUMN IF NOT EXISTS withdraw_cap_max BIGINT NOT NULL DEFAULT 0",
+      "ALTER TABLE promotions ADD COLUMN IF NOT EXISTS first_deposit_only TINYINT NOT NULL DEFAULT 0",
+      "ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS withdraw_cap_x INT NOT NULL DEFAULT 0",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS condition_cap BIGINT NULL",
+      "ALTER TABLE member_conditions ADD COLUMN IF NOT EXISTS cap BIGINT NULL",
+      "ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS cap_cut BIGINT NULL",
+      "ALTER TABLE deposits ADD COLUMN IF NOT EXISTS requested_amount BIGINT NULL",
+      "ALTER TABLE deposits ADD COLUMN IF NOT EXISTS staff_note VARCHAR(120) NULL",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

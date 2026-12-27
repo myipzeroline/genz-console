@@ -14,3 +14,31 @@ describe.skipIf(!hasTestDb)("admin migrations", () => {
     }
   });
 });
+
+describe.skipIf(!hasTestDb)("migration 40: withdrawal caps, first deposit only, deposits credited by hand", () => {
+  it("adds the cap multiples and most, first deposit only, the condition's cap, what a withdrawal cut, and the deposit's asked amount and staff note", async () => {
+    await migrate();
+    const columns: [string, string][] = [
+      ["promotions", "withdraw_cap_x"],
+      ["promotions", "withdraw_cap_max"],
+      ["promotions", "first_deposit_only"],
+      ["vouchers", "withdraw_cap_x"],
+      ["users", "condition_cap"],
+      ["member_conditions", "cap"],
+      ["withdrawals", "cap_cut"],
+      ["deposits", "requested_amount"],
+      ["deposits", "staff_note"],
+    ];
+    for (const [table, column] of columns) {
+      const c = await q1<{ IS_NULLABLE: string; COLUMN_DEFAULT: string | null }>(
+        "SELECT IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+        table,
+        column,
+      );
+      expect(c, `${table}.${column}`).toBeTruthy();
+      // A promotion's settings default to none (0); the amounts are empty until a cap, a cut or a note exists.
+      if (table === "promotions" || table === "vouchers") expect(c!.COLUMN_DEFAULT, `${table}.${column}`).toBe("0");
+      else expect(c!.IS_NULLABLE, `${table}.${column}`).toBe("YES");
+    }
+  });
+});

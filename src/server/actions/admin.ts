@@ -40,6 +40,7 @@ import { deleteSlide, moveSlide, saveSlide, setPopupEnabled, setSlideOn, type Po
 import {
   adjustBankAccount,
   archiveBankAccount,
+  depositAccounts,
   moveBankAccount,
   saveBankAccount,
   saveDepositRules,
@@ -48,7 +49,7 @@ import {
   type BankError,
   type DepositRulesError,
 } from "@/server/services/banks";
-import { approveDeposit, approveWithdrawal, pendingCounts, rejectDeposit, rejectWithdrawal } from "@/server/services/finance";
+import { approveDeposit, approveWithdrawal, lateBonus, pendingCounts, rejectDeposit, rejectWithdrawal, staffDeposit } from "@/server/services/finance";
 import { closeMember, type MemberEdit, type MemberEditError, reopenMember, setMemberBirthday, touchMember, updateMember } from "@/server/services/members";
 import { limitLocal } from "@/server/services/ratelimit";
 import { saveActivity } from "@/server/services/activity-settings";
@@ -56,7 +57,8 @@ import { getSetting, getSettings, setSetting } from "@/server/services/settings"
 import { createStaff, deleteRole, deleteStaff, resetStaffPassword, resetStaffTotp, saveRole, updateStaff } from "@/server/services/employees";
 import { InsufficientFundsError, move } from "@/server/services/wallet";
 import { giveCredit, guarded, releaseHeld } from "@/server/services/credit-guard";
-import { GUARD_SOURCES, GUARD_THRESHOLD_MAX, readGuard, type GuardSettings } from "@/domain/credit-guard";
+import { GUARD_SOURCES, isCapX, isGuardLine, readGuard, type GuardSettings } from "@/domain/credit-guard";
+import { capMaxBelowMin, promoComboProblem, staffDepositProblem } from "@/domain/promo-bonus";
 import { removeImage, saveImage } from "@/server/uploads";
 import { updateBranding } from "@/server/services/branding";
 import { invalidate } from "@/server/cache";
@@ -172,17 +174,98 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
     }
     return done(fmt(g.e.admin.adjusted, { amount: formatBaht(amount) }));
   }
-  // A member under a condition gets it as held credit, topped up once they are free (credit-guard.ts).
+  // No credit by hand for a member under the credit guard's condition (the owner's rule, as on WinMega: it would mix
+  // with the bonus the condition guards): staff lift the condition on the member's page first if they must.
   const into = await guarded(userId, async (guard) => {
+    // Bound only because a game could not be read is said so (try again), not "lift the condition".
+    if (guard.bound) return guard.credit === null ? ("silent" as const) : ("bound" as const);
     const to = await giveCredit(guard, userId, amount, "adjust", { note: reason, actorId: g.viewer.id });
     // Credit added through the back office earns points like a deposit (a deduction takes none back).
     earned = await awardPoints(userId, amount, "topup", { note: reason, actorId: g.viewer.id });
-    await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, note: reason, points: earned, ...(to === "held" ? { held: true } : {}) }, guard.now, g.ip);
+    await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, note: reason, points: earned }, guard.now, g.ip);
     return to;
   });
-  const message =
-    into === "held" ? fmt(g.e.admin.adjustedHeld, { amount: `฿${formatBaht(amount)}` }) : fmt(g.e.admin.adjusted, { amount: `+${formatBaht(amount)}` });
+  if (into === "bound") return { ok: false, error: g.e.admin.adjustBound };
+  if (into === "silent") return { ok: false, error: g.e.admin.adjustGamesSilent };
+  const message = fmt(g.e.admin.adjusted, { amount: `+${formatBaht(amount)}` });
   return done(earned > 0 ? `${message} ${fmt(g.e.admin.pointsEarned, { n: earned.toLocaleString("en-US") })}` : message);
+}
+
+/**
+ * Credit a deposit by hand for a member, with a promotion or none (the member page's "ฝาก (พร้อมโปร)"): the customer's
+ * money came in outside the system. Needs the deposit approval permission; the deposit is made and credited at once,
+ * as an approval would (services/finance staffDeposit). `amountBaht`: the baht staff typed.
+ */
+export async function staffDepositAction(
+  userId: number,
+  amountBaht: number,
+  input: { promotionId?: number | null; bankAccountId?: number | null; viaGateway?: boolean; qrDepositId?: number | null; notQr?: boolean; key?: string; note?: string },
+): Promise<ActionResult> {
+  const g = await gate("finance.deposit");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(userId)) return { ok: false, error: g.e.admin.memberNotFound };
+  const promotionId = input?.promotionId ?? null;
+  const bankAccountId = input?.bankAccountId ?? null;
+  const qrDepositId = input?.qrDepositId ?? null;
+  if ((promotionId !== null && !isId(promotionId)) || (bankAccountId !== null && !isId(bankAccountId)) || (qrDepositId !== null && !isId(qrDepositId))) {
+    return { ok: false, error: g.e.generic.invalid };
+  }
+  // The form's own key (a uuid), so the same submission sent twice makes one deposit.
+  const key = typeof input?.key === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.key) ? input.key.toLowerCase() : null;
+  const viaGateway = input?.viaGateway === true;
+  const target = await q1<{ role: string; status: string }>("SELECT role, status FROM users WHERE id = ?", userId);
+  if (target?.role !== "member") return { ok: false, error: g.e.admin.adjustMemberOnly };
+  if (target.status === "closed") return { ok: false, error: g.e.admin.memberAlreadyClosed };
+  // Baht as typed, read from its digits (never 10.1 * 100); anything but a plain amount is refused below.
+  const amount = satangOfTyped(amountBaht) ?? -1;
+  const note = String(input?.note ?? "")
+    .trim()
+    .slice(0, 120);
+  const [{ wallet }, accounts] = await Promise.all([getSettings(), depositAccounts()]);
+  const problem = staffDepositProblem(
+    { units: amount, accountId: bankAccountId, viaGateway, qrLinked: qrDepositId !== null, note },
+    { min: wallet.depositMin, max: wallet.depositMax, accounts: accounts.map((a) => a.id) },
+  );
+  if (problem === "amount") return { ok: false, error: g.e.admin.staffDepositAmount };
+  if (problem === "range") {
+    return {
+      ok: false,
+      error: fmt(g.e.admin.staffDepositRange, { min: formatBaht(wallet.depositMin, { decimals: "auto" }), max: formatBaht(wallet.depositMax, { decimals: "auto" }) }),
+    };
+  }
+  if (problem === "account") return { ok: false, error: g.e.admin.staffDepositAccount };
+  if (problem === "note") return { ok: false, error: g.e.admin.staffDepositNote };
+  const r = await staffDeposit(userId, amount, { promotionId, bankAccountId, qrDepositId, notQr: input?.notQr === true, key, note, actorId: g.viewer.id, ip: g.ip });
+  if (!r.ok) return { ok: false, error: r.error };
+  const vars = { amount: formatBaht(amount, { decimals: "auto" }), bonus: formatBaht(r.bonus, { decimals: "auto" }) };
+  const message =
+    r.noBonus === "line"
+      ? g.e.admin.staffDepositNoBonusLine
+      : r.noBonus === "unknown"
+        ? g.e.admin.staffDepositNoBonusUnknown
+        : r.bonus > 0
+          ? g.e.admin.staffDepositBonus
+          : g.e.admin.staffDeposited;
+  return done(fmt(message, vars));
+}
+
+/**
+ * Give a deposit credited lately the promotion it didn't get (the member page's "ให้โปรย้อนหลัง", services/finance
+ * lateBonus). Needs finance.deposit and a reason.
+ */
+export async function lateBonusAction(userId: number, depositId: number, promotionId: number, note: string): Promise<ActionResult> {
+  const g = await gate("finance.deposit");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(userId) || !isId(depositId) || !isId(promotionId)) return { ok: false, error: g.e.generic.invalid };
+  const reason = String(note ?? "").trim();
+  if (reason.length < 3) return { ok: false, error: g.e.admin.staffDepositNote };
+  // A member's open account only, as a deposit by hand.
+  const target = await q1<{ role: string; status: string }>("SELECT role, status FROM users WHERE id = ?", userId);
+  if (target?.role !== "member") return { ok: false, error: g.e.admin.adjustMemberOnly };
+  if (target.status === "closed") return { ok: false, error: g.e.admin.memberAlreadyClosed };
+  const r = await lateBonus(userId, depositId, { promotionId, note: reason, actorId: g.viewer.id, ip: g.ip });
+  if (!r.ok) return { ok: false, error: r.error };
+  return done(fmt(g.e.admin.lateBonusDone, { bonus: formatBaht(r.bonus, { decimals: "auto" }), title: r.title }));
 }
 
 /** Add or deduct a member's points by hand. Needs members.points and a reason; never below zero. */
@@ -712,8 +795,10 @@ export async function reviewDepositAction(id: number, approve: boolean, note = "
   }
   const r = await approveDeposit(id, g.viewer.id, Date.now(), g.ip);
   if (!r.ok) return { ok: false, error: r.error };
-  // Credited to the main balance, which the games play with; or held for a member under a condition.
-  return done(r.held ? g.e.admin.depositApprovedHeld : g.e.admin.depositApproved);
+  // Credited to the main balance, which the games play with; or held for a member under a condition (said first). A
+  // promotion's bonus not paid says why (the note kept on the deposit).
+  if (r.held) return done(r.why ? `${g.e.admin.depositApprovedHeld} · ${r.why}` : g.e.admin.depositApprovedHeld);
+  return done(r.why ? fmt(g.e.admin.depositApprovedNoBonus, { why: r.why }) : g.e.admin.depositApproved);
 }
 
 /** Send a pending withdrawal to a payment gateway, which pays the member's account. */
@@ -764,6 +849,12 @@ const promoSchema = z.object({
   maxBonus: z.number().min(0).max(1_000_000),
   minDeposit: z.number().min(0).max(1_000_000),
   turnoverX: z.number().int().min(0).max(50),
+  /** withdrawals capped at the deposit times this while the bonus's condition lasts (domain/credit-guard isCapX); 0: no cap */
+  withdrawCapX: z.number().default(0),
+  /** a fixed most withdrawn under it, in baht (0: none); the tighter of it and the multiple applies (domain/promo-bonus promoCap) */
+  withdrawCapMax: z.number().min(0).max(1_000_000).default(0),
+  /** only with the member's first deposit */
+  firstDepositOnly: z.boolean().default(false),
   oncePerUser: z.boolean(),
   /** only for members who haven't deposited in this many days; 0 for everyone */
   awayDays: z.number().int().min(0).max(365).default(0),
@@ -792,6 +883,11 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
   if ((v.hoursFrom || v.hoursTo) && (from === null || to === null || from === to)) return { ok: false, error: g.e.admin.promoHoursInvalid };
   if (v.streakDays !== 0 && v.streakDays < STREAK_MIN) return { ok: false, error: g.e.admin.promoStreakInvalid };
   if (v.birthday && v.streakDays > 0) return { ok: false, error: g.e.admin.promoBirthdayOrStreak };
+  const combo = promoComboProblem({ firstDepositOnly: v.firstDepositOnly, awayDays: v.awayDays, streakDays: v.streakDays });
+  if (combo) return { ok: false, error: combo === "firstAway" ? g.e.admin.promoFirstAway : g.e.admin.promoFirstStreak };
+  if (!isCapX(v.withdrawCapX)) return { ok: false, error: g.e.admin.withdrawCapX };
+  const capMax = Math.round(v.withdrawCapMax * 100);
+  if (capMaxBelowMin({ withdrawCapMax: capMax, minDeposit: Math.round(v.minDeposit * 100) })) return { ok: false, error: g.e.admin.promoCapMaxBelowMin };
   const translations = json.str(cleanContentI18n(v.i18n, { title: 80, summary: 200, details: 500 }));
   const values = [
     v.title,
@@ -823,9 +919,21 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
       id,
     );
   }
-  // The conditions migration 35 added: a server still on the old schema saves the rest and leaves these out
+  // The conditions migration 35 added, and migration 40's withdrawal caps and first deposit only: a server still on an
+  // older schema saves the rest and leaves these out
   await tolerateMissingColumn(
     () => run("UPDATE promotions SET window_from = ?, window_to = ?, birthday = ?, streak_days = ? WHERE id = ?", from, to, v.birthday, v.streakDays, promoId),
+    undefined,
+  );
+  await tolerateMissingColumn(
+    () =>
+      run(
+        "UPDATE promotions SET withdraw_cap_x = ?, withdraw_cap_max = ?, first_deposit_only = ? WHERE id = ?",
+        v.withdrawCapX,
+        capMax,
+        v.firstDepositOnly ? 1 : 0,
+        promoId,
+      ),
     undefined,
   );
   contentChanged();
@@ -856,7 +964,7 @@ export async function setPromotionImageAction(id: number, formData: FormData | n
   return done(image ? g.e.admin.promoImageSaved : g.e.admin.promoImageRemoved);
 }
 
-export async function createVoucherAction(input: { code: string; value: number; maxUses: number; days: number; note: string }): Promise<ActionResult> {
+export async function createVoucherAction(input: { code: string; value: number; maxUses: number; days: number; note: string; withdrawCapX?: number }): Promise<ActionResult> {
   const g = await gate("promotions.manage");
   if ("refusal" in g) return g.refusal;
   const code = String(input?.code ?? "")
@@ -868,7 +976,10 @@ export async function createVoucherAction(input: { code: string; value: number; 
   const maxUses = Math.round(Number(input.maxUses));
   if (!(value > 0) || value > 100_000_00 || !(maxUses > 0) || maxUses > 1_000_000) return { ok: false, error: g.e.admin.voucherValue };
   const days = Math.round(Number(input.days));
-  await run(
+  // The withdrawal cap: the coupon's credit times this while its condition lasts (0: none).
+  const capX = Number(input.withdrawCapX ?? 0);
+  if (!isCapX(capX)) return { ok: false, error: g.e.admin.withdrawCapX };
+  const made = await run(
     "INSERT INTO vouchers (code, value, max_uses, expires_at, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     code,
     value,
@@ -878,7 +989,9 @@ export async function createVoucherAction(input: { code: string; value: number; 
     g.viewer.id,
     Date.now(),
   );
-  await audit(g.viewer.id, "voucher.create", `voucher:${code}`, { value, maxUses, days }, Date.now(), g.ip);
+  // Before migration 40 there is no cap to keep.
+  if (capX > 0) await tolerateMissingColumn(() => run("UPDATE vouchers SET withdraw_cap_x = ? WHERE id = ?", capX, made.lastId), undefined);
+  await audit(g.viewer.id, "voucher.create", `voucher:${code}`, { value, maxUses, days, withdrawCapX: capX }, Date.now(), g.ip);
   return done(fmt(g.e.admin.voucherCreated, { code }));
 }
 
@@ -975,7 +1088,11 @@ export async function saveSettingsAction(input: {
     adjustMin: wallet.adjustMin,
     adjustMax: wallet.adjustMax,
   };
-  const nextRewards: RewardSettings = { cashbackBp: rewards.cashbackBp, aff1Bp: rewards.aff1Bp, aff2Bp: rewards.aff2Bp };
+  // Withdrawal caps (domain/credit-guard): whole times 0 to 1,000; a page open from before them keeps what is saved.
+  const cashbackCapX = rewards.cashbackCapX ?? current.rewards.cashbackCapX;
+  const affiliateCapX = rewards.affiliateCapX ?? current.rewards.affiliateCapX;
+  if (!isCapX(cashbackCapX) || !isCapX(affiliateCapX)) return { ok: false, error: g.e.admin.withdrawCapX };
+  const nextRewards: RewardSettings = { cashbackBp: rewards.cashbackBp, aff1Bp: rewards.aff1Bp, aff2Bp: rewards.aff2Bp, cashbackCapX, affiliateCapX };
   await tx(async () => {
     await setSetting("site", nextSite);
     await setSetting("wallet", nextWallet);
@@ -1004,8 +1121,10 @@ export async function saveGuardAction(input: unknown): Promise<ActionResult> {
   const g = await gate("settings.manage");
   if ("refusal" in g) return g.refusal;
   const v = (input ?? {}) as { enabled?: unknown; line?: unknown; sources?: unknown; turnoverFrees?: unknown };
+  // At least one withdrawal step (one baht: withdrawals are whole baht): a member who withdraws everything keeps less,
+  // so is always freed.
   const threshold = satangOfTyped(v.line);
-  if (threshold === null || threshold <= 0 || threshold > GUARD_THRESHOLD_MAX) return { ok: false, error: g.e.admin.guardLine };
+  if (threshold === null || !isGuardLine(threshold, 1_00)) return { ok: false, error: g.e.admin.guardLine };
   const given = (v.sources && typeof v.sources === "object" ? v.sources : {}) as Record<string, unknown>;
   const next: GuardSettings = {
     enabled: v.enabled === true,

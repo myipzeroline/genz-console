@@ -83,9 +83,12 @@ export const people: typeof th = {
       condition: "အခြေအနေ",
       none: "မရှိပါ",
       since: "{time} မှစ၍",
+      cap: "ငွေထုတ်ကန့်သတ် ฿{total} · ထုတ်ပြီး ฿{withdrawn} · ကျန် ฿{left}",
+      capWas: "ငွေထုတ်ကန့်သတ် ฿{amount}",
       sources: {
         promotion: "ပရိုမိုးရှင်း",
         cashback: "ပြန်အမ်းငွေ",
+        affiliate: "မိတ်ဆက်",
         activity: "လှုပ်ရှားမှု",
       },
       status: {
@@ -384,6 +387,9 @@ export const people: typeof th = {
       "block.add": "အဖွဲ့ဝင် အချက်အလက် ပိတ်ပင်ခြင်း",
       "block.remove": "ပိတ်ပင်မှု ဖယ်ရှားခြင်း",
       "deposit.approve": "ငွေသွင်း အတည်ပြုခဲ့",
+      "deposit.staff": "ငွေသွင်းကို လက်ဖြင့် ထည့်ခဲ့သည်",
+      "deposit.nobonus": "ဆုကြေးမပါဘဲ ငွေသွင်းထည့်ပြီး",
+      "deposit.bonus_late": "ပရိုမိုးရှင်းကို နောက်မှ ပေးခဲ့သည် (ဝန်ထမ်း)",
       "settings.activities": "ပွိုင့် လှုပ်ရှားမှု ပြင်ဆင်ခြင်း",
       "tournament.settle": "ပြိုင်ပွဲ ရလဒ်ချုပ်",
       "tournament.pay": "ပြိုင်ပွဲဆု ပေး",

@@ -10,7 +10,9 @@ import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { memberFilterWhere, memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
 import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
-import { guardState, readGuard } from "@/domain/credit-guard";
+import { capCut, guardState, readGuard, sourceOn } from "@/domain/credit-guard";
+import { LATE_BONUS_DAYS } from "@/domain/promo-bonus";
+import { askedAmount } from "@/server/payments/rules";
 import { json, q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { can } from "@/server/services/employee-auth";
 import { listBanners } from "@/server/services/banners";
@@ -21,7 +23,8 @@ import { getSetting, getSettings } from "@/server/services/settings";
 import { listRoles, listStaff, listStaffNames } from "@/server/services/employees";
 import { recentStaffSignIns } from "@/server/logs";
 import { auditIntegrity } from "@/server/services/audit";
-import { bankMoves, depositsToday, listBankAccounts, rulesReady } from "@/server/services/banks";
+import { bankMoves, depositAccounts, depositsToday, listBankAccounts, rulesReady } from "@/server/services/banks";
+import { openQrDeposits } from "@/server/services/finance";
 import { readDepositRules } from "@/domain/deposit-accounts";
 import { getEmployee, loginUrl, needsTotpSetup, requireEmployee } from "@/server/session";
 import { redirect } from "next/navigation";
@@ -337,6 +340,8 @@ export async function getMember(userId: number) {
     origin: { source: origin?.source ?? null },
     /** the credit guard: the condition the member is under, their held credit, their conditions so far (null before migration 38) */
     guard,
+    /** crediting a deposit by hand with a promotion (finance.deposit), null without the permission */
+    deposit: can(viewer, "finance.deposit") ? await depositForm(userId) : null,
     can: {
       manage: can(viewer, "members.manage"),
       adjust: can(viewer, "members.adjust"),
@@ -351,6 +356,98 @@ export async function getMember(userId: number) {
     },
   };
 }
+
+/**
+ * What the member page's "ฝาก (พร้อมโปร)" offers (services/finance staffDeposit): the deposit promotions on (with a
+ * bonus), the site accounts money comes into, the deposit limits, the credit guard's line a bonus needs credit under
+ * (null: none), the member's QR deposits the gateway may still credit (money for one of them credits that deposit
+ * itself), and their deposits credited in the last day (to spot the same transfer twice). A withdrawal cap shows only
+ * while the guard keeps one for promotions.
+ */
+async function depositForm(userId: number) {
+  const now = Date.now();
+  const [rows, accounts, s, qr, recent, deposited, late] = await Promise.all([
+    q<{
+      id: number;
+      title: string;
+      bonus_percent: number;
+      max_bonus: number;
+      min_deposit: number;
+      turnover_x: number;
+      once_per_user: number;
+      withdraw_cap_x?: number;
+      withdraw_cap_max?: number;
+      first_deposit_only?: number;
+    }>("SELECT * FROM promotions WHERE active = 1 AND bonus_percent > 0 ORDER BY sort, id"),
+    depositAccounts(),
+    getSettings(),
+    openQrDeposits(userId, now),
+    // "reviewer", not "by": BY is a reserved word in MariaDB, and an alias that is one fails the whole statement.
+    q<{ id: number; amount: number; reviewed_at: number; reviewer: string | null }>(
+      `SELECT d.id, d.amount, d.reviewed_at, COALESCE(e.username, e.name) AS reviewer FROM deposits d LEFT JOIN employees e ON e.id = d.reviewed_by
+       WHERE d.user_id = ? AND d.status = 'approved' AND d.reviewed_at >= ? ORDER BY d.id DESC LIMIT 5`,
+      userId,
+      now - 86_400_000,
+    ),
+    // Any deposit credited: a first-deposit promotion isn't theirs any more.
+    q1<{ x: number }>("SELECT 1 AS x FROM deposits WHERE user_id = ? AND status = 'approved' LIMIT 1", userId),
+    // Credited lately without a bonus, in the balance (not still held credit), nothing claimed on it nor withdrawn
+    // since: what "ให้โปรย้อนหลัง" may be given to (services/finance lateBonus judges it again).
+    q<{ id: number; amount: number; requested_amount: number | null; reviewed_at: number; promotion_id: number | null; note: string | null }>(
+      `SELECT d.id, d.amount, d.requested_amount, d.reviewed_at, d.promotion_id, d.note FROM deposits d
+       WHERE d.user_id = ? AND d.status = 'approved' AND d.bonus = 0 AND d.reviewed_at >= ?
+         AND NOT (d.held_at IS NOT NULL AND d.released_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM promotion_claims c WHERE c.deposit_id = d.id)
+         AND NOT EXISTS (SELECT 1 FROM withdrawals w WHERE w.user_id = d.user_id AND w.created_at >= d.reviewed_at AND w.status <> 'rejected')
+       ORDER BY d.id DESC LIMIT 10`,
+      userId,
+      now - LATE_BONUS_DAYS * 86_400_000,
+    ),
+  ]);
+  const g = readGuard(s.guard);
+  const capsOn = sourceOn(g, "promotion");
+  return {
+    promos: rows.map((p) => ({
+      id: Number(p.id),
+      title: p.title,
+      bonusPercent: Number(p.bonus_percent),
+      maxBonus: Number(p.max_bonus),
+      minDeposit: Number(p.min_deposit),
+      turnoverX: Number(p.turnover_x),
+      withdrawCapX: capsOn ? Number(p.withdraw_cap_x ?? 0) : 0,
+      withdrawCapMax: capsOn ? Number(p.withdraw_cap_max ?? 0) : 0,
+      oncePerUser: Number(p.once_per_user) === 1,
+      firstDepositOnly: Number(p.first_deposit_only ?? 0) === 1,
+    })),
+    accounts: accounts.map((a) => ({ id: a.id, bankCode: a.bankCode, last4: a.accountNo.slice(-4), name: a.accountName })),
+    min: s.wallet.depositMin,
+    max: s.wallet.depositMax,
+    line: capsOn ? g.threshold : null,
+    qr: qr.map((d) => ({
+      id: Number(d.id),
+      amount: Number(d.amount),
+      /** what the member asked for (a promotion is judged on it) */
+      typed: d.requested_amount === null ? null : Number(d.requested_amount),
+      promotionId: d.promotion_id === null ? null : Number(d.promotion_id),
+      status: d.status,
+      at: Number(d.created_at),
+    })),
+    recent: recent.map((d) => ({ id: Number(d.id), amount: Number(d.amount), at: Number(d.reviewed_at), by: d.reviewer })),
+    /** the member has a credited deposit: first-deposit promotions aren't offered (domain/promo-bonus promoUnavailable) */
+    deposited: !!deposited,
+    /** deposits a promotion may still be given to (services/finance lateBonus), with what the member asked */
+    late: late.map((d) => ({
+      id: Number(d.id),
+      amount: Number(d.amount),
+      asked: askedAmount(Number(d.amount), d.requested_amount),
+      at: Number(d.reviewed_at),
+      promotionId: d.promotion_id === null ? null : Number(d.promotion_id),
+      note: d.note,
+    })),
+  };
+}
+
+export type DepositForm = Awaited<ReturnType<typeof depositForm>>;
 
 export async function getAdminContent() {
   await requireEmployee("promotions.manage");
@@ -373,12 +470,16 @@ export async function getAdminContent() {
       window_to?: number | null;
       birthday?: string | null;
       streak_days?: number;
+      /** migration 40: the withdrawal cap's multiple of the deposit and a fixed most (satang; 0: none), first deposit only */
+      withdraw_cap_x?: number;
+      withdraw_cap_max?: number;
+      first_deposit_only?: number;
       active: number;
       sort: number;
       i18n: string | null;
       image: string | null;
     }>("SELECT * FROM promotions ORDER BY sort, id"),
-    q<{ id: number; code: string; value: number; max_uses: number; used: number; expires_at: number | null; active: number; note: string | null }>(
+    q<{ id: number; code: string; value: number; max_uses: number; used: number; expires_at: number | null; active: number; note: string | null; withdraw_cap_x?: number }>(
       "SELECT * FROM vouchers ORDER BY created_at DESC LIMIT 200",
     ),
   ]);
@@ -390,9 +491,12 @@ export async function getAdminContent() {
       window_to: p.window_to === null || p.window_to === undefined ? null : Number(p.window_to),
       birthday: isBirthdayScope(p.birthday) ? p.birthday : null,
       streak_days: Number(p.streak_days ?? 0),
+      withdraw_cap_x: Number(p.withdraw_cap_x ?? 0),
+      withdraw_cap_max: Number(p.withdraw_cap_max ?? 0),
+      first_deposit_only: Number(p.first_deposit_only ?? 0),
       i18n: json.parse<Record<string, Record<string, string>>>(i18n, {}),
     })),
-    vouchers,
+    vouchers: vouchers.map((v) => ({ ...v, withdraw_cap_x: Number(v.withdraw_cap_x ?? 0) })),
   };
 }
 
@@ -428,26 +532,56 @@ async function memberGuard(userId: number, balance: number, turnover: number) {
     held_source: string | null;
     held_note: string | null;
   };
-  const [row, history, settings, games] = await Promise.all([
+  type Past = {
+    id: number;
+    source: string;
+    note: string | null;
+    started_at: number;
+    ended_at: number | null;
+    ended_by: string | null;
+    credit_left: number | null;
+    turnover_cleared: number | null;
+    actor: string | null;
+    cap?: number | null;
+  };
+  const past = (cap: string) =>
+    q<Past>(
+      `SELECT c.id, c.source, c.note, c.started_at, c.ended_at, c.ended_by, c.credit_left, c.turnover_cleared, COALESCE(e.username, e.name) AS actor${cap}
+       FROM member_conditions c LEFT JOIN employees e ON e.id = c.actor_id
+       WHERE c.user_id = ? ORDER BY c.started_at DESC, c.id DESC LIMIT 10`,
+      userId,
+    );
+  const [row, capRow, history, settings, games] = await Promise.all([
     tolerateMissingColumn(
       () => q1<Row>("SELECT condition_source, condition_note, condition_since, held_balance, held_turnover, held_source, held_note FROM users WHERE id = ?", userId),
       undefined,
     ),
-    tolerateMissingTable(
-      () =>
-        q<{ id: number; source: string; note: string | null; started_at: number; ended_at: number | null; ended_by: string | null; credit_left: number | null; turnover_cleared: number | null; actor: string | null }>(
-          `SELECT c.id, c.source, c.note, c.started_at, c.ended_at, c.ended_by, c.credit_left, c.turnover_cleared, COALESCE(e.username, e.name) AS actor
-           FROM member_conditions c LEFT JOIN employees e ON e.id = c.actor_id
-           WHERE c.user_id = ? ORDER BY c.started_at DESC, c.id DESC LIMIT 10`,
-          userId,
-        ),
-      [],
-    ),
+    // The withdrawal cap the condition carries (migration 40; none before it).
+    tolerateMissingColumn(() => q1<{ condition_cap: number | null }>("SELECT condition_cap FROM users WHERE id = ?", userId), undefined),
+    tolerateMissingTable(() => tolerateMissingColumn(() => past(", c.cap"), null).then((r) => r ?? past("")), []),
     getSetting("guard").then(readGuard),
     tolerateMissingTable(async () => !!(await q1("SELECT 1 AS x FROM transfer_accounts WHERE user_id = ? LIMIT 1", userId)), false),
   ]);
   if (!row) return null;
-  const state = guardState(settings, { source: row.condition_source, credit: balance, turnover });
+  const capTotal = capRow?.condition_cap === null || capRow?.condition_cap === undefined ? null : Number(capRow.condition_cap);
+  const state = guardState(settings, { source: row.condition_source, credit: balance, turnover, capped: capTotal !== null });
+  // What was withdrawn under the condition (requests not turned down), and the member's own money refunded meanwhile
+  // from a withdrawal made before it (room on top of the cap), as the member site counts them at a withdrawal.
+  const since = row.condition_since === null ? null : Number(row.condition_since);
+  const sums =
+    capTotal !== null && since !== null
+      ? await q1<{ withdrawn: number | null; refunded: number | null }>(
+          `SELECT SUM(CASE WHEN created_at >= ? AND status <> 'rejected' THEN amount ELSE 0 END) AS withdrawn,
+                  SUM(CASE WHEN created_at < ? AND status = 'rejected' AND reviewed_at >= ? THEN amount ELSE 0 END) AS refunded
+           FROM withdrawals WHERE user_id = ?`,
+          since,
+          since,
+          since,
+          userId,
+        )
+      : undefined;
+  const withdrawn = Number(sums?.withdrawn ?? 0);
+  const refunded = Number(sums?.refunded ?? 0);
   return {
     on: settings.enabled,
     line: settings.threshold,
@@ -458,6 +592,8 @@ async function memberGuard(userId: number, balance: number, turnover: number) {
           since: row.condition_since === null ? null : Number(row.condition_since),
           /** bound: the main balance alone keeps them under it; games: under the line, Pussy888 / 918Kiss credit decides; over: already free (bust, turnover done, switched off), cleared at their next credit */
           status: state.bound ? ("bound" as const) : state.release === "bust" && games ? ("games" as const) : ("over" as const),
+          /** the withdrawal cap it carries: the cap, what was withdrawn under it, what may still be (satang) */
+          cap: capTotal === null ? null : { total: capTotal, withdrawn, left: capCut(0, capTotal, withdrawn, refunded).room },
         }
       : null,
     held: { amount: Number(row.held_balance), turnover: Number(row.held_turnover), source: row.held_source, note: row.held_note },
@@ -471,6 +607,7 @@ async function memberGuard(userId: number, balance: number, turnover: number) {
       creditLeft: c.credit_left === null ? null : Number(c.credit_left),
       turnoverCleared: Number(c.turnover_cleared ?? 0),
       actor: c.actor,
+      cap: c.cap === null || c.cap === undefined ? null : Number(c.cap),
     })),
   };
 }

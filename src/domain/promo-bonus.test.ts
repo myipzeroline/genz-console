@@ -1,0 +1,164 @@
+import { describe, expect, test } from "vitest";
+import {
+  capMaxBelowMin,
+  depositAmountProblem,
+  depositPreview,
+  isNoBonusNote,
+  LATE_BONUS_DAYS,
+  lateBonusProblem,
+  noBonusNote,
+  promoBonus,
+  promoCap,
+  promoComboProblem,
+  promoUnavailable,
+  staffDepositProblem,
+} from "./promo-bonus";
+
+// Satang: ฿500 = 50000.
+const firstDeposit = { bonusPercent: 20, maxBonus: 500_00, turnoverX: 3, withdrawCapX: 5, withdrawCapMax: 0 };
+
+describe("a promotion's bonus on a deposit", () => {
+  test("the percent of the deposit, rounded down, up to the most it gives (0: no most)", () => {
+    expect(promoBonus(500_00, firstDeposit)).toBe(100_00);
+    expect(promoBonus(5_000_00, firstDeposit)).toBe(500_00);
+    expect(promoBonus(5_000_00, { ...firstDeposit, maxBonus: 0 })).toBe(1_000_00);
+    expect(promoBonus(333, { bonusPercent: 10, maxBonus: 0 })).toBe(33);
+    expect(promoBonus(500_00, { bonusPercent: 0, maxBonus: 0 })).toBe(0);
+  });
+});
+
+describe("what staff see before crediting a deposit with a promotion", () => {
+  test("the bonus, the turnover on deposit + bonus, and the withdrawal cap on the deposit", () => {
+    expect(depositPreview(500_00, firstDeposit)).toEqual({ bonus: 100_00, turnover: 1_800_00, cap: 2_500_00 });
+  });
+
+  test("no turnover or cap where the promotion sets none; nothing without a promotion", () => {
+    expect(depositPreview(500_00, { ...firstDeposit, turnoverX: 0, withdrawCapX: 0 })).toEqual({ bonus: 100_00, turnover: 0, cap: null });
+    expect(depositPreview(500_00, null)).toEqual({ bonus: 0, turnover: 0, cap: null });
+  });
+});
+
+describe("a deposit staff credit by hand", () => {
+  const limits = { min: 10_00, max: 100_000_00, accounts: [1, 2] };
+  const ok = { units: 500_00, accountId: 1, viaGateway: false, qrLinked: false, note: "KBank ref 123456" };
+
+  test("a positive amount in whole satang within the deposit limits, a receiving account of the site, and a reason", () => {
+    expect(staffDepositProblem(ok, limits)).toBeNull();
+    // A bank transfer's tail of satang is the customer's money too.
+    expect(staffDepositProblem({ ...ok, units: 500_37 }, limits)).toBeNull();
+    expect(staffDepositProblem({ ...ok, units: 0 }, limits)).toBe("amount");
+    expect(staffDepositProblem({ ...ok, units: 500.5 }, limits)).toBe("amount");
+    expect(staffDepositProblem({ ...ok, units: 5_00 }, limits)).toBe("range");
+    expect(staffDepositProblem({ ...ok, units: 200_000_00 }, limits)).toBe("range");
+    expect(staffDepositProblem({ ...ok, accountId: 9 }, limits)).toBe("account");
+    expect(staffDepositProblem({ ...ok, accountId: null }, limits)).toBe("account");
+    expect(staffDepositProblem({ ...ok, note: " ab " }, limits)).toBe("note");
+  });
+
+  test("with no receiving account set up, none is asked for, and none may be named", () => {
+    expect(staffDepositProblem({ ...ok, accountId: null }, { ...limits, accounts: [] })).toBeNull();
+    expect(staffDepositProblem({ ...ok, accountId: 4 }, { ...limits, accounts: [] })).toBe("account");
+  });
+
+  test("money that came through the payment gateway names no site account; an account and the gateway at once is refused", () => {
+    expect(staffDepositProblem({ ...ok, accountId: null, viaGateway: true }, limits)).toBeNull();
+    expect(staffDepositProblem({ ...ok, accountId: 1, viaGateway: true }, limits)).toBe("account");
+  });
+
+  test("money for the member's own QR deposit takes that deposit's account: none is chosen", () => {
+    expect(staffDepositProblem({ ...ok, accountId: null, qrLinked: true }, limits)).toBeNull();
+    expect(staffDepositProblem({ ...ok, accountId: 1, qrLinked: true }, limits)).toBe("account");
+  });
+});
+
+describe("the amount of a deposit staff credit by hand, checked as it is typed", () => {
+  const limits = { min: 10_00, max: 100_000_00 };
+
+  test("whole satang within the deposit limits; else why not", () => {
+    expect(depositAmountProblem(500_00, limits)).toBeNull();
+    expect(depositAmountProblem(500_37, limits)).toBeNull();
+    expect(depositAmountProblem(500.5, limits)).toBe("amount");
+    expect(depositAmountProblem(-500_00, limits)).toBe("amount");
+    expect(depositAmountProblem(0, limits)).toBe("amount");
+    expect(depositAmountProblem(9_90, limits)).toBe("range");
+    expect(depositAmountProblem(100_000_10, limits)).toBe("range");
+  });
+});
+
+describe("a promotion's withdrawal cap", () => {
+  test("the deposit times the multiple, a fixed most, or the tighter of the two; none when neither is set", () => {
+    expect(promoCap(20_00, { withdrawCapX: 15, withdrawCapMax: 0 })).toBe(300_00);
+    expect(promoCap(30_00, { withdrawCapX: 0, withdrawCapMax: 300_00 })).toBe(300_00);
+    expect(promoCap(30_00, { withdrawCapX: 15, withdrawCapMax: 300_00 })).toBe(300_00);
+    expect(promoCap(10_00, { withdrawCapX: 15, withdrawCapMax: 300_00 })).toBe(150_00);
+    expect(promoCap(20_00, { withdrawCapX: 0, withdrawCapMax: 0 })).toBeNull();
+  });
+
+  test("the staff preview shows the same cap", () => {
+    expect(depositPreview(30_00, { ...firstDeposit, withdrawCapX: 15, withdrawCapMax: 300_00 }).cap).toBe(300_00);
+  });
+});
+
+test("a fixed withdrawal most below the promotion's minimum deposit can't be saved: no deposit could take it", () => {
+  expect(capMaxBelowMin({ withdrawCapMax: 10_00, minDeposit: 20_00 })).toBe(true);
+  expect(capMaxBelowMin({ withdrawCapMax: 20_00, minDeposit: 20_00 })).toBe(false);
+  expect(capMaxBelowMin({ withdrawCapMax: 300_00, minDeposit: 20_00 })).toBe(false);
+  expect(capMaxBelowMin({ withdrawCapMax: 0, minDeposit: 20_00 })).toBe(false);
+});
+
+test("a cap never goes below the deposit credited: a bank transfer's tail above the most is the member's own money", () => {
+  expect(promoCap(300_00, { withdrawCapX: 0, withdrawCapMax: 300_00 }, 300_37)).toBe(300_37);
+  expect(promoCap(20_00, { withdrawCapX: 15, withdrawCapMax: 0 }, 19_70)).toBe(300_00);
+  expect(promoCap(20_00, { withdrawCapX: 0, withdrawCapMax: 0 }, 25_00)).toBeNull();
+});
+
+describe("a deposit credited without its promotion's bonus", () => {
+  test("its note says why, and the deposits list knows it by its start", () => {
+    expect(noBonusNote("โปรนี้ต้องฝากขั้นต่ำ ฿200")).toBe("ไม่ได้โบนัส: โปรนี้ต้องฝากขั้นต่ำ ฿200");
+    expect(noBonusNote("x".repeat(300))).toHaveLength(255);
+    expect(isNoBonusNote("ไม่ได้โบนัส: เครดิตถึงเส้นตอนยอดเข้า")).toBe(true);
+    expect(isNoBonusNote("สร้างรายการใหม่แทน")).toBe(false);
+    expect(isNoBonusNote(null)).toBe(false);
+  });
+});
+
+describe("a promotion given late to a deposit already credited (ให้โปรย้อนหลัง)", () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const credited = { mine: true, status: "approved", bonus: 0, claimed: false, held: false, creditedAt: now - day };
+
+  test("the member's credited deposit, no bonus and no claim on it, within the days allowed, nothing withdrawn since", () => {
+    expect(lateBonusProblem(credited, { now, withdrawnSince: false })).toBeNull();
+    expect(lateBonusProblem({ ...credited, creditedAt: now - LATE_BONUS_DAYS * day }, { now, withdrawnSince: false })).toBeNull();
+  });
+
+  test("anything else is refused, and why", () => {
+    expect(lateBonusProblem({ ...credited, mine: false }, { now, withdrawnSince: false })).toBe("gone");
+    expect(lateBonusProblem({ ...credited, status: "pending" }, { now, withdrawnSince: false })).toBe("gone");
+    expect(lateBonusProblem({ ...credited, bonus: 10_00 }, { now, withdrawnSince: false })).toBe("gone");
+    expect(lateBonusProblem({ ...credited, claimed: true }, { now, withdrawnSince: false })).toBe("gone");
+    expect(lateBonusProblem({ ...credited, creditedAt: now - LATE_BONUS_DAYS * day - 1 }, { now, withdrawnSince: false })).toBe("old");
+    expect(lateBonusProblem(credited, { now, withdrawnSince: true })).toBe("withdrawn");
+    // Still held credit (the member under a condition when it came): not in the balance a bonus would ride on.
+    expect(lateBonusProblem({ ...credited, held: true }, { now, withdrawnSince: false })).toBe("held");
+  });
+});
+
+test("a first-deposit promotion can't also ask for days away or a streak: no first deposit could meet them", () => {
+  expect(promoComboProblem({ firstDepositOnly: true, awayDays: 30, streakDays: 0 })).toBe("firstAway");
+  expect(promoComboProblem({ firstDepositOnly: true, awayDays: 0, streakDays: 7 })).toBe("firstStreak");
+  expect(promoComboProblem({ firstDepositOnly: true, awayDays: 0, streakDays: 0 })).toBeNull();
+  expect(promoComboProblem({ firstDepositOnly: false, awayDays: 30, streakDays: 7 })).toBeNull();
+});
+
+test("a first-deposit promotion isn't offered by hand to a member with a credited deposit", () => {
+  expect(promoUnavailable({ firstDepositOnly: true }, { deposited: true })).toBe("firstOnly");
+  expect(promoUnavailable({ firstDepositOnly: true }, { deposited: false })).toBeNull();
+  expect(promoUnavailable({ firstDepositOnly: false }, { deposited: true })).toBeNull();
+});
+
+test("the staff preview for a bank transfer with its tail: the bonus and cap on what the member asked", () => {
+  // ฿100 asked, ฿100.37 sent (its tail): 50% up to ฿50 pays the 50, turnover on what was credited plus the bonus.
+  const p = { bonusPercent: 50, maxBonus: 50_00, turnoverX: 2, withdrawCapX: 0, withdrawCapMax: 300_00 };
+  expect(depositPreview(100_37, p, 100_00)).toEqual({ bonus: 50_00, turnover: (100_37 + 50_00) * 2, cap: 300_00 });
+});

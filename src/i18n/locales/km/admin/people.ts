@@ -83,9 +83,12 @@ export const people: typeof th = {
       condition: "លក្ខខណ្ឌ",
       none: "មិនជាប់លក្ខខណ្ឌ",
       since: "តាំងពី {time}",
+      cap: "កម្រិតដក ฿{total} · បានដក ฿{withdrawn} · នៅដកបាន ฿{left}",
+      capWas: "កម្រិតដក ฿{amount}",
       sources: {
         promotion: "ប្រូម៉ូសិន",
         cashback: "ប្រាក់សងវិញ",
+        affiliate: "ការណែនាំមិត្ត",
         activity: "សកម្មភាព",
       },
       status: {
@@ -384,6 +387,9 @@ export const people: typeof th = {
       "block.add": "ហាមឃាត់ព័ត៌មានសមាជិក",
       "block.remove": "ដកការហាមឃាត់",
       "deposit.approve": "បានអនុម័តការដាក់ប្រាក់",
+      "deposit.staff": "បញ្ចូលក្រេឌីតជាការដាក់ប្រាក់ (បុគ្គលិក)",
+      "deposit.nobonus": "ប្រាក់ចូល តែគ្មានប្រាក់រង្វាន់",
+      "deposit.bonus_late": "ផ្តល់ប្រូម៉ូសិនក្រោយ (បុគ្គលិក)",
       "settings.activities": "កែការកំណត់សកម្មភាពពិន្ទុ",
       "tournament.settle": "សរុបលទ្ធផលការប្រកួត",
       "tournament.pay": "បង់រង្វាន់ការប្រកួត",

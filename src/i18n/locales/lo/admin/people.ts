@@ -83,9 +83,12 @@ export const people: typeof th = {
       condition: "ເງື່ອນໄຂ",
       none: "ບໍ່ຕິດເງື່ອນໄຂ",
       since: "ຕັ້ງແຕ່ {time}",
+      cap: "ອັ້ນຖອນ ฿{total} · ຖອນໄປແລ້ວ ฿{withdrawn} · ຖອນໄດ້ອີກ ฿{left}",
+      capWas: "ອັ້ນຖອນ ฿{amount}",
       sources: {
         promotion: "ໂປຣໂມຊັ່ນ",
         cashback: "ຄືນຍອດເສຍ",
+        affiliate: "ຄ່າແນະນຳໝູ່",
         activity: "ກິດຈະກຳ",
       },
       status: {
@@ -387,6 +390,9 @@ export const people: typeof th = {
       "tournament.pay": "ຈ່າຍລາງວັນທົວນາເມັນ",
       "tournament.skip": "ຂ້າມລາງວັນທົວນາເມັນ",
       "deposit.approve": "ອະນຸມັດຝາກ",
+      "deposit.staff": "ເຕີມເຄຣດິດແບບຝາກ (ພະນັກງານ)",
+      "deposit.nobonus": "ຝາກເຂົ້າແຕ່ບໍ່ໄດ້ໂບນັດ",
+      "deposit.bonus_late": "ໃຫ້ໂປຣຍ້ອນຫຼັງ (ພະນັກງານ)",
       "games.sync": "ຊິງຄ໌ລາຍການເກມ",
       "games.product": "ເປີດ/ປິດຄ່າຍເກມ",
       "settings.amb": "ຕັ້ງຍອດແຈ້ງເຕືອນເຄຣດິດ AMB",

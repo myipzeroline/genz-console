@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { MemberBirthdayForm, MemberCloseForm, MemberEditForm, MemberPasswordForm, MemberStatusForm } from "@/components/admin/forms";
 import { MemberBlockForm, MemberUnblockForm } from "@/components/admin/blocklist";
+import { LateBonus } from "@/components/admin/late-bonus";
 import { MemberAdjust } from "@/components/admin/member-adjust";
 import { MemberEditList } from "@/components/admin/member-edit-list";
 import { ModalButton } from "@/components/admin/modal-button";
@@ -48,7 +49,7 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
   const { user, totals, tx, upline, adjustments, game } = data;
   const ga = d.admin.content.games;
   const closed = user.status === "closed";
-  const canAdjustAny = !closed && (data.can.adjust || data.can.points);
+  const canAdjustAny = !closed && (data.can.adjust || data.can.points || data.deposit !== null);
   const blocks = data.blocks.map((b) => ({
     id: b.id,
     kind: b.kind,
@@ -225,15 +226,21 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
 
       <div className={cn("mb-6 grid grid-cols-1 gap-6 lg:items-start", canAdjustAny && "lg:grid-cols-[380px_minmax(0,1fr)]")}>
         {canAdjustAny && (
-          <MemberAdjust
-            key={user.id}
-            userId={user.id}
-            balance={user.balance}
-            points={data.points}
-            pointRule={data.pointRule}
-            canCredit={data.can.adjust}
-            canPoints={data.can.points}
-          />
+          <div className="flex min-w-0 flex-col gap-6">
+            <MemberAdjust
+              key={user.id}
+              userId={user.id}
+              balance={user.balance}
+              points={data.points}
+              pointRule={data.pointRule}
+              canCredit={data.can.adjust}
+              canPoints={data.can.points}
+              deposit={data.deposit}
+              bound={data.guard?.condition?.status === "bound"}
+            />
+            {/* A credited deposit that didn't get its promotion: given it late (finance.deposit). */}
+            {data.deposit && <LateBonus key={`late-${user.id}`} userId={user.id} deposit={data.deposit} />}
+          </div>
         )}
         <section aria-labelledby="info" className="min-w-0">
           <Card className="p-5">
@@ -569,6 +576,15 @@ function GuardSection({ guard, d, member, userId, turnover, canRelease }: { guar
                   {g.status[c.status]}
                   {c.since ? ` · ${fmt(g.since, { time: formatStamp(c.since) })}` : ""}
                 </span>
+                {c.cap && (
+                  <span className="mt-1 block text-xs tnum">
+                    {fmt(g.cap, {
+                      total: formatBaht(c.cap.total, { decimals: "auto" }),
+                      withdrawn: formatBaht(c.cap.withdrawn, { decimals: "auto" }),
+                      left: formatBaht(c.cap.left, { decimals: "auto" }),
+                    })}
+                  </span>
+                )}
               </>
             ) : (
               <span className="text-ink-3">{g.none}</span>
@@ -612,6 +628,7 @@ function GuardSection({ guard, d, member, userId, turnover, canRelease }: { guar
                   <Td>
                     <span className="font-medium">{sourceName(h.source)}</span>
                     {h.note && <span className="block text-xs text-ink-3">{h.note}</span>}
+                    {h.cap !== null && <span className="block text-xs text-ink-3 tnum">{fmt(g.capWas, { amount: formatBaht(h.cap, { decimals: "auto" }) })}</span>}
                   </Td>
                   <Td className="whitespace-nowrap tnum">{formatStamp(h.startedAt)}</Td>
                   <Td>

@@ -134,6 +134,9 @@ export const manual: Manual = {
             "A member with a red “Blocked” badge matches the blocklist: make sure before you do anything.",
             "A deposit that was already approved is only matched to money in later: it is never credited twice.",
             "A deposit marked “Held credit” came in while the customer was under a condition: the money is in, waiting for them to top it up on their home page.",
+            "A deposit staff credited by hand from a member's page shows the channel “Credited by staff”, with the reference they typed under the amount and who approved it; search finds it by that reference.",
+            "A deposit that chose a promotion but got no bonus says why under the amount: the credit was at the line when it arrived, a game's credit couldn't be checked (the game didn't answer then), or it didn't meet the promotion's terms, with the promotion's reason. The customer is told too. If they should have had it, give the promotion late on the member's page.",
+            "A bank transfer carries a few satang on top of what the customer asked for (so its amount is unique). It is credited with what was sent, but the promotion is judged on what they asked: a deposit of exactly 1,000 still takes a promotion that takes deposits of at most 1,000.",
           ],
         },
         {
@@ -151,6 +154,7 @@ export const manual: Manual = {
             "A withdrawal paid by hand always needs the reference number. Once recorded it can't be changed.",
             "If sending through a payment gateway fails, check with the provider that the money hasn't left before you send again or pay by hand, so the member isn't paid twice.",
             "Full account numbers show only to staff who pay withdrawals.",
+            "A customer under a withdrawal cap can only withdraw everything at once: what is above the cap is cut as they withdraw, and the row shows “Cut above cap”. The cut isn't paid, and isn't given back even if the withdrawal is refused (refusing gives back only the amount asked).",
           ],
         },
         {
@@ -177,6 +181,8 @@ export const manual: Manual = {
           steps: [
             "Search by phone, name or username, then press the name to open the member.",
             "“Adjust”: choose credit or points, add or deduct, then enter the amount and a reason (at least 3 characters). Every member's adjustments are together under Member reports › Credit adjustments and Points adjustments.",
+            "The customer sent money the system didn't credit: in the “Adjust” box choose “Deposit (with promotion)”, enter what they sent, choose the account it came into and the promotion (or none), check the bonus, turnover and withdrawal cap shown under it, and enter the slip's reference. A deposit is made and approved at once in your name (you need the deposit approval permission). If the money is for one of the customer's unfinished QR deposits, choose that QR deposit, so it isn't credited twice. If the promotion can't go to this customer, you are told why and nothing is saved.",
+            "A credited deposit that didn't get its promotion (no promotion chosen by mistake, or its bonus dropped): in the “Give a promotion late” box under “Adjust”, choose the deposit (within 7 days, no bonus yet, nothing withdrawn since), the promotion, check the bonus, turnover and cap, give a reason and confirm. The bonus is paid as if the promotion had been chosen at first. Credit added with “Add” by mistake: “Deduct” it back first, then use “Deposit (with promotion)”.",
             "“Edit details”: change the name, phone or bank account. A reason is always required. The birthday changes with “Edit birthday” (members enter theirs once).",
             "“Set password”: set a new site password for a member who forgot theirs.",
             "The games part: see the game username, bets waiting for a result, and the latest games. Members have no separate game account or password: the game system makes the player on their first game.",
@@ -188,6 +194,7 @@ export const manual: Manual = {
             "Make sure it really is the member before you change their phone or bank account.",
             "Use “Close member account” instead of deleting: there must be no balance, no bets waiting for a result and nothing pending, and that phone and bank account can't sign up again.",
             "If you adjusted by mistake, adjust back with the opposite entry and a reason. Never fix it any other way.",
+            "A customer under the credit guard's condition: credit can't be added nor a “Deposit (with promotion)” made (it won't save) until the condition ends. If you really must, lift the condition on the member's page first; deducting works as usual.",
             "A replay can be asked of the game system only while the back office server's IP is on the agent's IP list there. If it says the IP is refused, have an administrator add the IP it names. Some providers have no replays: their rows show no button.",
           ],
         },
@@ -319,12 +326,14 @@ export const manual: Manual = {
           title: "Promotions & vouchers",
           what: "Create deposit bonus promotions, including ones for certain hours (happy hour), birthdays and deposit streaks, and credit vouchers.",
           steps: [
-            "Promotions: set the name, bonus %, maximum bonus, minimum deposit, turnover, and whether it can be claimed only once per account. Members pick a promotion when they create a deposit. Put a number of days in the field for members who haven't deposited, to make a welcome-back offer: the member site's home page invites the members who qualify by itself.",
+            "Promotions: set the name, bonus %, maximum bonus, minimum deposit, turnover, the withdrawal cap, “Withdraw at most (baht)”, whether it can be claimed only once per account, and whether it is for the first deposit only. Members pick a promotion when they create a deposit. Put a number of days in the field for members who haven't deposited, to make a welcome-back offer: the member site's home page invites the members who qualify by itself.",
             "Special conditions: tick “Only at certain hours (happy hour)” and set the times, or choose a “Birthday promotion” (the day, the week or the month), or put days in “Deposit streak”: 7 = deposit 6 days in a row and the 7th takes the bonus.",
-            "Vouchers: set the code, the value, how many times it can be used, and when it expires.",
+            "Vouchers: set the code, the value, how many times it can be used, when it expires, and the withdrawal cap.",
           ],
           careful: [
             "A promotion's turnover is (deposit + bonus) × the multiple. For example, deposit 1,000 with a 500 bonus and 3× turnover: the member must wager 4,500 before withdrawing.",
+            "A promotion's withdrawal cap is the deposit × the multiple (a coupon's: its value × the multiple). For example, deposit 100 with a 5× cap: at most 500 is withdrawn. Under the cap the customer withdraws everything at once and anything above it is cut. 0 = no cap; it applies while the credit guard is on. Or set “Withdraw at most (baht)” to a fixed amount, e.g. deposit 100 get 200, withdraw at most 1,000: a deposit above it takes no promotion (so the customer's own money is never cut), and it can't be below the minimum deposit. With both set, the smaller applies. “First deposit only” is for customers with no deposit credited yet (it can't go with days away or a deposit streak).",
+            "Bonuses go only to customers whose credit is under the credit guard's line (Pussy888 / 918Kiss credit counted): at the line no promotion can be chosen, and if the credit is at the line when the deposit arrives, the deposit is credited in full without the bonus.",
             "A birthday promotion is taken once a year, and only with the birthday entered at least 30 days ahead, so nobody types a birthday to claim at once.",
           ],
         },
@@ -443,13 +452,15 @@ export const manual: Manual = {
           title: "Site settings",
           what: "Contact channels, whether sign-ups are open, minimum and maximum deposits and withdrawals, the cashback rate, referral commission, and the credit guard.",
           steps: [
-            "Credit guard (bottom of the page): tick “Credit guard on”, enter in baht the line a customer's credit must fall under to be free, and choose which credit puts a customer under a condition: deposit promotion bonuses and coupons, claimed cashback, activities.",
-            "While a customer is under a condition, deposits (automatic or approved by staff), credit added by staff, VIP bonuses and tournament prizes wait as “Held credit” on their home page, and they top it up themselves once their credit is under the line. Claiming cashback or referral earnings, coupons, the wheel, the point shop and the welcome reward wait until they are free.",
+            "Credit guard (bottom of the page): tick “Credit guard on”, enter in baht the line a customer's credit must fall under to be free, and choose which credit puts a customer under a condition: deposit promotion bonuses and coupons, claimed cashback, claimed referral earnings, activities.",
+            "While a customer is under a condition, deposits (automatic or approved by staff), VIP bonuses and tournament prizes wait as “Held credit” on their home page, and they top it up themselves once their credit is under the line. While a bonus's turnover is owed they can't start a new deposit, and staff can't add credit until the condition ends. Claiming cashback or referral earnings, coupons, the wheel, the point shop and the welcome reward wait until they are free.",
+            "Deposit promotion bonuses, coupons, cashback and referral earnings go only to customers under the line. The cashback and referral card has “Cashback withdrawal cap” and “Referral withdrawal cap” (×): a customer who claims withdraws no more than what they claimed × the cap (everything at once, the rest cut). 0 = no cap.",
             "Tick “Turnover done also frees the member” to free customers who finish a promotion's or an activity's turnover without waiting for their credit to fall under the line.",
           ],
           careful: [
             "Freed by falling under the line, the turnover left is cleared. Credit in Pussy888 / 918Kiss counts too; while a game's credit can't be read, the customer stays under the condition.",
             "Once the credit guard is off, customers with held credit can top it up at once; nothing is lost.",
+            "A withdrawal cap ends with its condition (credit under the line, the guard switched off, or lifted by staff). With “Turnover done also frees the member” ticked, a condition with a withdrawal cap still waits for the line.",
           ],
         },
         {
