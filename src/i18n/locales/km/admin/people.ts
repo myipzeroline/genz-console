@@ -161,6 +161,7 @@ export const people: typeof th = {
     affiliateWallet: "កាបូបណែនាំ",
     upline: "អ្នកណែនាំ",
     turnoverLeft: "ការចាក់ដែលនៅត្រូវធ្វើ",
+    turnoverGoes: "ផុតលក្ខខណ្ឌហើយ (ក្រេឌីតក្រោមកម្រិត) ប្រព័ន្ធនឹងលុបចំនួននេះនៅប្រតិបត្តិការបន្ទាប់",
     blocked: "ហាមឃាត់",
     blockedBanner: "សមាជិកនេះស្ថិតក្នុងបញ្ជីហាមឃាត់៖ មិនអាចចុះឈ្មោះ ចូល និងដកប្រាក់បានទេ។",
     blockedBy: "{reason} · ដោយ {staff} {time}",

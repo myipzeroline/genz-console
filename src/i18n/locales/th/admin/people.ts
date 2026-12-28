@@ -160,6 +160,7 @@ export const people = {
     affiliateWallet: "กระเป๋าแนะนำ",
     upline: "ผู้แนะนำ",
     turnoverLeft: "ยอดเทิร์นค้าง",
+    turnoverGoes: "หลุดเงื่อนไขแล้ว (เครดิตต่ำกว่าเส้น) ระบบล้างยอดนี้ตอนทำรายการถัดไป",
     blocked: "บล็อก",
     blockedBanner: "สมาชิกนี้อยู่ในรายการบล็อก: สมัคร เข้าสู่ระบบ และถอนเงินไม่ได้",
     blockedBy: "{reason} · โดย {staff} {time}",

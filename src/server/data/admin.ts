@@ -10,7 +10,8 @@ import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { memberFilterWhere, memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
 import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
-import { capCut, guardState, readGuard, sourceOn } from "@/domain/credit-guard";
+import { capCut, readGuard, sourceOn } from "@/domain/credit-guard";
+import { conditionView } from "@/domain/guard-view";
 import { LATE_BONUS_DAYS } from "@/domain/promo-bonus";
 import { askedAmount } from "@/server/payments/rules";
 import { json, q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
@@ -570,7 +571,8 @@ async function memberGuard(userId: number, balance: number, turnover: number) {
   ]);
   if (!row) return null;
   const capTotal = capRow?.condition_cap === null || capRow?.condition_cap === undefined ? null : Number(capRow.condition_cap);
-  const state = guardState(settings, { source: row.condition_source, credit: balance, turnover, capped: capTotal !== null });
+  // As the page shows it, by the main balance alone (domain/guard-view): whether it holds, and whether its turnover goes with it.
+  const view = row.condition_source ? conditionView(settings, { source: row.condition_source, main: balance, turnover, capped: capTotal !== null, games }) : null;
   // What was withdrawn under the condition (requests not turned down), and the member's own money refunded meanwhile
   // from a withdrawal made before it (room on top of the cap), as the member site counts them at a withdrawal.
   const since = row.condition_since === null ? null : Number(row.condition_since);
@@ -597,7 +599,9 @@ async function memberGuard(userId: number, balance: number, turnover: number) {
           note: row.condition_note,
           since: row.condition_since === null ? null : Number(row.condition_since),
           /** bound: the main balance alone keeps them under it; games: under the line, Pussy888 / 918Kiss credit decides; over: already free (bust, turnover done, switched off), cleared at their next credit */
-          status: state.bound ? ("bound" as const) : state.release === "bust" && games ? ("games" as const) : ("over" as const),
+          status: view!.status,
+          /** freed by the line: the turnover on record goes at their next credit (the member page says so beside it) */
+          turnoverGoes: view!.turnoverGoes,
           /** the withdrawal cap it carries: the cap, what was withdrawn under it, what may still be (satang) */
           cap: capTotal === null ? null : { total: capTotal, withdrawn, left: capCut(0, capTotal, withdrawn, refunded).room },
         }
