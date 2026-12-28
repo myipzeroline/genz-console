@@ -378,6 +378,7 @@ async function depositForm(userId: number) {
       withdraw_cap_x?: number;
       withdraw_cap_max?: number;
       first_deposit_only?: number;
+      max_deposit?: number;
     }>("SELECT * FROM promotions WHERE active = 1 AND bonus_percent > 0 ORDER BY sort, id"),
     depositAccounts(),
     getSettings(),
@@ -413,6 +414,8 @@ async function depositForm(userId: number) {
       bonusPercent: Number(p.bonus_percent),
       maxBonus: Number(p.max_bonus),
       minDeposit: Number(p.min_deposit),
+      /** the most a deposit may be to take it (0: none; the same as the minimum: that amount only), migration 41 */
+      maxDeposit: Number(p.max_deposit ?? 0),
       turnoverX: Number(p.turnover_x),
       withdrawCapX: capsOn ? Number(p.withdraw_cap_x ?? 0) : 0,
       withdrawCapMax: capsOn ? Number(p.withdraw_cap_max ?? 0) : 0,
@@ -474,6 +477,8 @@ export async function getAdminContent() {
       withdraw_cap_x?: number;
       withdraw_cap_max?: number;
       first_deposit_only?: number;
+      /** migration 41: the most deposit (stored units; 0: none) */
+      max_deposit?: number;
       active: number;
       sort: number;
       i18n: string | null;
@@ -494,6 +499,7 @@ export async function getAdminContent() {
       withdraw_cap_x: Number(p.withdraw_cap_x ?? 0),
       withdraw_cap_max: Number(p.withdraw_cap_max ?? 0),
       first_deposit_only: Number(p.first_deposit_only ?? 0),
+      max_deposit: Number(p.max_deposit ?? 0),
       i18n: json.parse<Record<string, Record<string, string>>>(i18n, {}),
     })),
     vouchers: vouchers.map((v) => ({ ...v, withdraw_cap_x: Number(v.withdraw_cap_x ?? 0) })),

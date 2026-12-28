@@ -15,6 +15,16 @@ describe.skipIf(!hasTestDb)("admin migrations", () => {
   });
 });
 
+describe.skipIf(!hasTestDb)("migration 41: a promotion's most deposit", () => {
+  it("adds promotions.max_deposit, defaulting to none", async () => {
+    await migrate();
+    const c = await q1<{ COLUMN_DEFAULT: string | null }>(
+      "SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'promotions' AND COLUMN_NAME = 'max_deposit'",
+    );
+    expect(c?.COLUMN_DEFAULT).toBe("0");
+  });
+});
+
 describe.skipIf(!hasTestDb)("migration 40: withdrawal caps, first deposit only, deposits credited by hand", () => {
   it("adds the cap multiples and most, first deposit only, the condition's cap, what a withdrawal cut, and the deposit's asked amount and staff note", async () => {
     await migrate();

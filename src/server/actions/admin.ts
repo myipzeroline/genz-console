@@ -58,7 +58,7 @@ import { createStaff, deleteRole, deleteStaff, resetStaffPassword, resetStaffTot
 import { InsufficientFundsError, move } from "@/server/services/wallet";
 import { giveCredit, guarded, releaseHeld } from "@/server/services/credit-guard";
 import { GUARD_SOURCES, isCapX, isGuardLine, readGuard, type GuardSettings } from "@/domain/credit-guard";
-import { capMaxBelowMin, promoComboProblem, staffDepositProblem } from "@/domain/promo-bonus";
+import { capMaxBelowMin, maxDepositBelowMin, promoComboProblem, staffDepositProblem } from "@/domain/promo-bonus";
 import { removeImage, saveImage } from "@/server/uploads";
 import { updateBranding } from "@/server/services/branding";
 import { invalidate } from "@/server/cache";
@@ -106,6 +106,7 @@ import { LOG_MAX_DAYS, logPeriod } from "@/domain/transfer-audit";
 import type { MoneyAlert } from "@/domain/money-alerts";
 import { waitingAlerts } from "@/server/services/money-alerts";
 import { PRODUCT_NAME, transferReady, type TransferProduct } from "@/server/transfer-api";
+
 
 const done = (message: string): ActionResult => {
   refresh();
@@ -196,11 +197,27 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
  * money came in outside the system. Needs the deposit approval permission; the deposit is made and credited at once,
  * as an approval would (services/finance staffDeposit). `amountBaht`: the baht staff typed.
  */
+/**
+ * A staff deposit stopped before anything is made: the guard's line would take its promotion's bonus (services/finance
+ * NoBonusAsk). The form asks staff with the credit it was judged on and sends it again with `noBonusOk`.
+ */
+export type StaffDepositResult = ActionResult | { ok: false; error: string; noBonus: { credit: number | null; games: boolean } };
+
 export async function staffDepositAction(
   userId: number,
   amountBaht: number,
-  input: { promotionId?: number | null; bankAccountId?: number | null; viaGateway?: boolean; qrDepositId?: number | null; notQr?: boolean; key?: string; note?: string },
-): Promise<ActionResult> {
+  input: {
+    promotionId?: number | null;
+    bankAccountId?: number | null;
+    viaGateway?: boolean;
+    qrDepositId?: number | null;
+    notQr?: boolean;
+    key?: string;
+    note?: string;
+    /** staff were shown that the guard's line takes the promotion's bonus and said to credit it without */
+    noBonusOk?: boolean;
+  },
+): Promise<StaffDepositResult> {
   const g = await gate("finance.deposit");
   if ("refusal" in g) return g.refusal;
   if (!isId(userId)) return { ok: false, error: g.e.admin.memberNotFound };
@@ -235,8 +252,18 @@ export async function staffDepositAction(
   }
   if (problem === "account") return { ok: false, error: g.e.admin.staffDepositAccount };
   if (problem === "note") return { ok: false, error: g.e.admin.staffDepositNote };
-  const r = await staffDeposit(userId, amount, { promotionId, bankAccountId, qrDepositId, notQr: input?.notQr === true, key, note, actorId: g.viewer.id, ip: g.ip });
-  if (!r.ok) return { ok: false, error: r.error };
+  const r = await staffDeposit(userId, amount, {
+    promotionId,
+    bankAccountId,
+    qrDepositId,
+    notQr: input?.notQr === true,
+    key,
+    note,
+    noBonusOk: input?.noBonusOk === true,
+    actorId: g.viewer.id,
+    ip: g.ip,
+  });
+  if (!r.ok) return "noBonus" in r ? { ok: false, error: r.error, noBonus: r.noBonus } : { ok: false, error: r.error };
   const vars = { amount: formatBaht(amount, { decimals: "auto" }), bonus: formatBaht(r.bonus, { decimals: "auto" }) };
   const message =
     r.noBonus === "line"
@@ -853,6 +880,8 @@ const promoSchema = z.object({
   withdrawCapX: z.number().default(0),
   /** a fixed most withdrawn under it, in baht (0: none); the tighter of it and the multiple applies (domain/promo-bonus promoCap) */
   withdrawCapMax: z.number().min(0).max(1_000_000).default(0),
+  /** the most a deposit may be to take it, in baht (0: none); the same as the minimum: that deposit only */
+  maxDeposit: z.number().min(0).max(1_000_000).default(0),
   /** only with the member's first deposit */
   firstDepositOnly: z.boolean().default(false),
   oncePerUser: z.boolean(),
@@ -888,6 +917,7 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
   if (!isCapX(v.withdrawCapX)) return { ok: false, error: g.e.admin.withdrawCapX };
   const capMax = Math.round(v.withdrawCapMax * 100);
   if (capMaxBelowMin({ withdrawCapMax: capMax, minDeposit: Math.round(v.minDeposit * 100) })) return { ok: false, error: g.e.admin.promoCapMaxBelowMin };
+  if (maxDepositBelowMin({ maxDeposit: Math.round(v.maxDeposit * 100), minDeposit: Math.round(v.minDeposit * 100) })) return { ok: false, error: g.e.admin.promoMaxDepositBelowMin };
   const translations = json.str(cleanContentI18n(v.i18n, { title: 80, summary: 200, details: 500 }));
   const values = [
     v.title,
@@ -936,6 +966,8 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
       ),
     undefined,
   );
+  // Migration 41's: the most deposit.
+  await tolerateMissingColumn(() => run("UPDATE promotions SET max_deposit = ? WHERE id = ?", Math.round(v.maxDeposit * 100), promoId), undefined);
   contentChanged();
   await audit(g.viewer.id, id === null ? "promotion.create" : "promotion.update", `promotion:${promoId}`, v, Date.now(), g.ip);
   refresh();

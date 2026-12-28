@@ -28,9 +28,11 @@ export function useRun() {
   const done = useI18n().t.admin.content.done;
   const toast = useToast();
   const [pending, start] = useTransition();
-  const run = (fn: () => Promise<AnyActionResult>, after?: () => void) =>
+  // `fn` may come back with null: nothing was done and there is nothing to say (staff cancelled a second question).
+  const run = (fn: () => Promise<AnyActionResult | null>, after?: () => void) =>
     start(async () => {
       const r = await fn();
+      if (r === null) return;
       if (r.ok) {
         toast.success(r.message ?? done);
         after?.();
@@ -376,6 +378,8 @@ type Promo = {
   /** a fixed most withdrawn (satang; 0: none), only with a member's first deposit (migration 40) */
   withdraw_cap_max?: number;
   first_deposit_only?: number;
+  /** the most a deposit may be to take it (stored units; 0: none; the same as the minimum: that deposit only; migration 41) */
+  max_deposit?: number;
   active: number;
   i18n?: Translations<"title" | "summary" | "details">;
   /** picture reference (domain/media-ref), shown on the member site's promotions page */
@@ -401,6 +405,7 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
     bonusPercent: String(promo?.bonus_percent ?? 0),
     maxBonus: String((promo?.max_bonus ?? 0) / 100),
     minDeposit: String((promo?.min_deposit ?? 0) / 100),
+    maxDeposit: String((promo?.max_deposit ?? 0) / 100),
     turnoverX: String(promo?.turnover_x ?? 0),
     withdrawCapX: String(promo?.withdraw_cap_x ?? 0),
     withdrawCapMax: String((promo?.withdraw_cap_max ?? 0) / 100),
@@ -423,7 +428,9 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
   // As typed (1.5 shows 1.5): the server keeps it to whole times 0 to 1,000 and says so.
   const capX = Number(v.withdrawCapX) || 0;
   const capMax = toSatang(v.withdrawCapMax) ?? 0;
-  const numField = (k: "bonusPercent" | "maxBonus" | "minDeposit" | "turnoverX" | "withdrawCapX" | "withdrawCapMax", label: string) => (
+  const minDep = toSatang(v.minDeposit) ?? 0;
+  const maxDep = toSatang(v.maxDeposit) ?? 0;
+  const numField = (k: "bonusPercent" | "maxBonus" | "minDeposit" | "maxDeposit" | "turnoverX" | "withdrawCapX" | "withdrawCapMax", label: string) => (
     <label className="flex flex-col gap-1 text-sm">
       <span className="text-xs text-ink-3">{label}</span>
       <input
@@ -455,7 +462,8 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
                   [pr.name, v.title || "-"],
                   [pr.bonusPercent, `${Number(v.bonusPercent) || 0}%`],
                   [pr.maxBonus, money(toSatang(v.maxBonus) ?? 0)],
-                  [pr.minDeposit, money(toSatang(v.minDeposit) ?? 0)],
+                  [pr.minDeposit, money(minDep)],
+                  [pr.maxDeposit, maxDep > 0 ? (maxDep === minDep ? fmt(pr.exactTerm, { amount: money(maxDep) }) : money(maxDep)) : pr.noMaxDeposit],
                   [pr.turnover, String(Number(v.turnoverX) || 0)],
                   [pr.withdrawCap, capX > 0 ? fmt(pr.capTerm, { x: capX }) : pr.noCap],
                   [pr.withdrawCapMax, capMax > 0 ? money(capMax) : pr.noCap],
@@ -476,6 +484,7 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
                     bonusPercent: Number(v.bonusPercent),
                     maxBonus: Number(v.maxBonus),
                     minDeposit: Number(v.minDeposit),
+                    maxDeposit: Number(v.maxDeposit),
                     turnoverX: Number(v.turnoverX),
                     withdrawCapX: Number(v.withdrawCapX),
                     withdrawCapMax: Number(v.withdrawCapMax),
@@ -575,10 +584,12 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
             {numField("bonusPercent", pr.bonusPercent)}
             {numField("maxBonus", pr.maxBonus)}
             {numField("minDeposit", pr.minDeposit)}
+            {numField("maxDeposit", pr.maxDeposit)}
             {numField("turnoverX", pr.turnover)}
             {numField("withdrawCapX", pr.withdrawCap)}
             {numField("withdrawCapMax", pr.withdrawCapMax)}
           </div>
+          <p className="-mt-1 text-xs text-ink-3">{pr.maxDepositHint}</p>
           <p className="-mt-1 text-xs text-ink-3">{pr.withdrawCapHint}</p>
           <label className="inline-flex items-center gap-2 text-sm">
             <input
