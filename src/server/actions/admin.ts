@@ -173,6 +173,10 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
       if (e instanceof InsufficientFundsError) return { ok: false, error: g.e.admin.adjustInsufficient };
       throw e;
     }
+    // Credit taken under the guard's line frees the member there and then ("busted": the condition and the turnover
+    // left are cleared, as their next credit would), so the member page and the member site show it at once. The
+    // games' credit counts as ever. The deduction stands whatever this says.
+    await guarded(userId, async (guard) => guard.bound).catch((error) => console.error("[adjust] guard:", error instanceof Error ? error.message : error));
     return done(fmt(g.e.admin.adjusted, { amount: formatBaht(amount) }));
   }
   // No credit by hand for a member under the credit guard's condition (the owner's rule, as on WinMega: it would mix
