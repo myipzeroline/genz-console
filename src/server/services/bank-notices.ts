@@ -13,7 +13,7 @@ import {
 } from "@/domain/bank-notices";
 import { requestRef } from "@/domain/reference";
 import { creditedText, linkedText, reviewText, staffText } from "@/domain/telegram";
-import { q, q1, run, tx } from "@/server/db";
+import { json, q, q1, run, tx } from "@/server/db";
 import { audit } from "./audit";
 import { approveDeposit } from "./finance";
 import { queueTelegram } from "./telegram";
@@ -116,8 +116,8 @@ export async function readBankMessages(now = Date.now(), freshOnly = false): Pro
   const accounts = await notifiers();
   if (accounts.length === 0) return 0;
   const mids = [...new Set(accounts.map((a) => a.notify_mid))];
-  const messages = await q<{ message_id: string; mid: string; type: string; text: string | null; sent_at: number }>(
-    `SELECT m.message_id, m.mid, m.type, m.text, m.sent_at FROM line_messages m
+  const messages = await q<{ message_id: string; mid: string; type: string; text: string | null; raw: string | null; sent_at: number }>(
+    `SELECT m.message_id, m.mid, m.type, m.text, m.raw, m.sent_at FROM line_messages m
      WHERE m.mid IN (?) AND m.sent_at >= ? AND NOT EXISTS (SELECT 1 FROM bank_notices n WHERE n.line_message_id = m.message_id)
      ORDER BY m.sent_at, m.message_id LIMIT 100`,
     mids,
@@ -146,7 +146,9 @@ export async function readBankMessages(now = Date.now(), freshOnly = false): Pro
         return;
       }
       const source = mine[0].notify_source as NoticeSource;
-      const parsed = m.type === "UNREADABLE" ? ({ kind: "unreadable" } as const) : parseNotice(source, m.text ?? "");
+      // A card's line in LINE's notifications says money in or out when the card shows it only as a picture (GSB NOW).
+      const alt = json.parse<{ contentMetadata?: { ALT_TEXT?: unknown } } | null>(m.raw, null)?.contentMetadata?.ALT_TEXT;
+      const parsed = m.type === "UNREADABLE" ? ({ kind: "unreadable" } as const) : parseNotice(source, m.text ?? "", typeof alt === "string" ? alt : "");
       if (parsed.kind === "outgoing" || parsed.kind === "other") {
         await insertNotice({ ...base, source, kind: parsed.kind, status: "ignored", reason: null }, now);
         return;

@@ -68,23 +68,25 @@ describe("a bank's notification card, read as text, then as money in", () => {
     expect(parseNotice("bay", read!)).toMatchObject({ kind: "incoming", amount: 6_000_00, accountHint: "XXX-1-55377-X", balance: 14_122_15 });
   });
 
-  test("a card laid out as GSB NOW's: the title over two lines beside a picture, label and value rows, each account after its bank's code", () => {
-    const header = box("horizontal", box("vertical", text("รายการ"), text("เงินเข้า")), { type: "image", url: "https://x" });
-    const row = (label: string, value: string) => box("horizontal", text(label), text(value));
-    const body = box(
+  test("a card laid out as GSB NOW's: the title a picture, each label and value in a box of its own, texts with empty spans", () => {
+    const said = (t: string) => ({ type: "text", text: t, contents: [] });
+    const row = (label: string, value: string) => box("horizontal", box("vertical", said(label)), box("vertical", said(value)));
+    const title = box("vertical", box("vertical", box("vertical", { type: "image", url: "https://x" })));
+    const rows = box(
       "vertical",
       row("จากบัญชี", "KBNK 0007XXXX7982"),
       row("เข้าบัญชี", "GSBA 0204XXXX4202"),
       row("วันที่ / เวลา", "12 ธ.ค. 2569 08:12 น."),
       row("จำนวนเงิน", "1,000.00 บาท"),
-      { type: "separator" },
-      row("จำนวนเงินคงเหลือ", "1,000.00 บาท"),
     );
-    const read = card({ type: "bubble", header, body });
+    const body = box("vertical", box("vertical", title, rows), box("vertical", { type: "separator" }), row("จำนวนเงินคงเหลือ", "1,000.00 บาท"));
+    const read = card({ type: "bubble", size: "mega", direction: "ltr", body });
     expect(read).toBe(
-      "รายการ\nเงินเข้า\nจากบัญชี KBNK 0007XXXX7982\nเข้าบัญชี GSBA 0204XXXX4202\nวันที่ / เวลา 12 ธ.ค. 2569 08:12 น.\nจำนวนเงิน 1,000.00 บาท\nจำนวนเงินคงเหลือ 1,000.00 บาท",
+      "จากบัญชี KBNK 0007XXXX7982\nเข้าบัญชี GSBA 0204XXXX4202\nวันที่ / เวลา 12 ธ.ค. 2569 08:12 น.\nจำนวนเงิน 1,000.00 บาท\nจำนวนเงินคงเหลือ 1,000.00 บาท",
     );
-    expect(parseNotice("gsb", read!)).toMatchObject({
+    // the title being a picture, the notification line says it is money in
+    expect(parseNotice("gsb", read!)).toEqual({ kind: "other" });
+    expect(parseNotice("gsb", read!, "เงินเข้า: มีการฝาก/โอนเงิน 1,000.00 บาท จากบัญชี KBNK 0007XXXX7982 เข้าบัญชี GSBA 0204XXXX4202")).toMatchObject({
       kind: "incoming",
       amount: 1_000_00,
       accountHint: "0204XXXX4202",

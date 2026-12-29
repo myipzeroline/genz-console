@@ -42,20 +42,15 @@ const BAY_FEE = `รายการเงินออก
 จากบัญชี XXX-1-55377-X
 ยอดเงินในบัญชี 8,122.15 บาท`;
 
-// GSB NOW's cards from the owner's screenshot (29 Dec 2026): money in from a KBank account (ten digits starting 07,
-// shown padded to twelve), and the top of money going out.
-const GSB = `รายการ
-เงินเข้า
-จากบัญชี KBNK 0007XXXX7982
+// GSB NOW's card as LINE delivers it (laid out as the first one AungMin received, 29 Dec 2026; the figures from the owner's
+// screenshot): money in from a KBank account (ten digits starting 07, shown padded to twelve). Its title is a picture,
+// so the card's words don't say money in; the line LINE shows in notifications does.
+const GSB = `จากบัญชี KBNK 0007XXXX7982
 เข้าบัญชี GSBA 0204XXXX4202
 วันที่ / เวลา 12 ธ.ค. 2569 08:12 น.
 จำนวนเงิน 1,000.00 บาท
 จำนวนเงินคงเหลือ 1,000.00 บาท`;
-
-const GSB_OUT = `รายการ
-เงินออก
-จากบัญชี GSBA 0204XXXX4202
-วันที่ / เวลา 12 ธ.ค. 2569 22:16 น.`;
+const GSB_ALT = "เงินเข้า: มีการฝาก/โอนเงิน 1,000.00 บาท จากบัญชี KBNK 0007XXXX7982 เข้าบัญชี GSBA 0204XXXX4202 วันที่ 12 ธ.ค. 2569 เวลา 08:12 น. คงเหลือ 1,000.00 บาท";
 
 /** Bangkok wall-clock time as epoch ms. */
 const bkk = (y: number, mo: number, d: number, h: number, mi: number) => Date.UTC(y, mo - 1, d, h, mi) - 7 * 3_600_000;
@@ -164,8 +159,8 @@ describe("reading Krungsri Simple notifications", () => {
 });
 
 describe("reading GSB NOW notifications", () => {
-  test("reads the sample: the amount, our account after its bank's code, the bank's time, the balance and the sender", () => {
-    expect(parseNotice("gsb", GSB)).toEqual({
+  test("reads the card: the amount, our account after its bank's code, the bank's time, the balance and the sender", () => {
+    expect(parseNotice("gsb", GSB, GSB_ALT)).toEqual({
       kind: "incoming",
       amount: 1_000_00,
       accountHint: "0204XXXX4202",
@@ -175,31 +170,35 @@ describe("reading GSB NOW notifications", () => {
     });
   });
 
-  test("reads it on one line, or with the title on one line", () => {
-    expect(parseNotice("gsb", GSB.replace(/\n/g, " "))).toEqual(parseNotice("gsb", GSB));
-    expect(parseNotice("gsb", GSB.replace("รายการ\nเงินเข้า", "รายการเงินเข้า"))).toEqual(parseNotice("gsb", GSB));
+  test("money in or out comes from the notification line, its title being a picture; the card's own words come first", () => {
+    expect(parseNotice("gsb", GSB)).toEqual({ kind: "other" });
+    expect(parseNotice("gsb", GSB.replace(/\n/g, " "), GSB_ALT)).toEqual(parseNotice("gsb", GSB, GSB_ALT));
+    expect(parseNotice("gsb", `รายการ\nเงินเข้า\n${GSB}`)).toEqual(parseNotice("gsb", GSB, GSB_ALT));
+    expect(parseNotice("gsb", `รายการ\nเงินออก\n${GSB}`, GSB_ALT)).toEqual({ kind: "outgoing" });
   });
 
-  test("money going out is told apart and never read as money in; news is not money", () => {
-    expect(parseNotice("gsb", GSB_OUT)).toEqual({ kind: "outgoing" });
-    expect(parseNotice("gsb", GSB.replace("เงินเข้า", "เงินออก"))).toEqual({ kind: "outgoing" });
-    expect(parseNotice("gsb", "แซงก่อนใคร ลดหย่อนภาษี ให้ทัน ก่อนสิ้นปี กองทุน ประกัน")).toEqual({ kind: "other" });
+  test("money going out is never read as money in; news is not money", () => {
+    const out = "จากบัญชี GSBA 0204XXXX4202\nวันที่ / เวลา 12 ธ.ค. 2569 22:16 น.\nจำนวนเงิน 500.00 บาท\nจำนวนเงินคงเหลือ 500.00 บาท";
+    expect(parseNotice("gsb", out, "เงินออก: มีการถอน/โอนเงิน 500.00 บาท จากบัญชี GSBA 0204XXXX4202")).toEqual({ kind: "outgoing" });
+    expect(parseNotice("gsb", "แซงก่อนใคร ลดหย่อนภาษี ให้ทัน ก่อนสิ้นปี", "แซงก่อนใคร ลดหย่อนภาษีให้ทันก่อนสิ้นปี")).toEqual({ kind: "other" });
+    // only a line that starts with it decides
+    expect(parseNotice("gsb", GSB, "โปรโมชั่น: รับเงินเข้าบัญชีทันที")).toEqual({ kind: "other" });
   });
 
   test("a card without the amount or our account is for staff; the balance is never taken for the amount", () => {
-    expect(parseNotice("gsb", GSB.replace("เข้าบัญชี GSBA 0204XXXX4202\n", ""))).toEqual({ kind: "unreadable" });
-    expect(parseNotice("gsb", GSB.replace("จำนวนเงิน 1,000.00 บาท\n", ""))).toEqual({ kind: "unreadable" });
+    expect(parseNotice("gsb", GSB.replace("เข้าบัญชี GSBA 0204XXXX4202\n", ""), GSB_ALT)).toEqual({ kind: "unreadable" });
+    expect(parseNotice("gsb", GSB.replace("จำนวนเงิน 1,000.00 บาท\n", ""), GSB_ALT)).toEqual({ kind: "unreadable" });
   });
 
   test("a sender it cannot read is kept as written; a card naming none has none", () => {
-    const r = parseNotice("gsb", GSB.replace("KBNK 0007XXXX7982", "พร้อมเพย์"));
+    const r = parseNotice("gsb", GSB.replace("KBNK 0007XXXX7982", "พร้อมเพย์"), GSB_ALT);
     expect(r.kind === "incoming" && r.from).toEqual({ name: "พร้อมเพย์", account: "", bank: "" });
-    const none = parseNotice("gsb", GSB.replace("จากบัญชี KBNK 0007XXXX7982\n", ""));
+    const none = parseNotice("gsb", GSB.replace("จากบัญชี KBNK 0007XXXX7982\n", ""), GSB_ALT);
     expect(none.kind === "incoming" && none.from).toBeNull();
   });
 
   test("one transaction gives one fingerprint", () => {
-    const r = parseNotice("gsb", GSB);
+    const r = parseNotice("gsb", GSB, GSB_ALT);
     expect(r.kind === "incoming" && noticeFingerprint("gsb", r)).toBe(`gsb:0204xxxx4202:100000:100000:${Math.floor(bkk(2026, 12, 12, 8, 12) / 60_000)}`);
   });
 });

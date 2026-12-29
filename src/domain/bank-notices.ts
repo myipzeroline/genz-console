@@ -63,6 +63,13 @@ function direction(flat: string): "in" | "out" | null {
   return null;
 }
 
+/** Money in or out as the first words of a card's notification line: GSB NOW's "เงินเข้า: มีการฝาก/โอนเงิน 100.97 บาท …". */
+function lead(flatAlt: string): "in" | "out" | null {
+  if (/^(?:รายการ\s?)?เงินออก/.test(flatAlt)) return "out";
+  if (/^(?:รายการ\s?)?เงินเข้า/.test(flatAlt)) return "in";
+  return null;
+}
+
 /** SCB Connect: "+20.00 บาท", "จากบัญชี <name> X-5876 <bank>", "เข้าบัญชี X-9909", "วันที่/เวลา 01/12/2026 13:42", "ยอดเงินที่ใช้ได้". */
 function parseScb(flat: string): ParsedNotice {
   const amount = satang(new RegExp(String.raw`\+\s*${MONEY}\s*บาท`).exec(flat)?.[1]);
@@ -119,10 +126,11 @@ const parseKbank = (flat: string) => parseLabelled(flat, "ยอดเงิน�
 const parseBay = (flat: string) => parseLabelled(flat, "ยอดเงินในบัญชี");
 
 /**
- * GSB NOW's card: "รายการ เงินเข้า", "จากบัญชี KBNK 0007XXXX7982", "เข้าบัญชี GSBA 0204XXXX4202",
- * "วันที่ / เวลา 12 ธ.ค. 2569 08:12 น.", "จำนวนเงิน 1,000.00 บาท", "จำนวนเงินคงเหลือ 1,000.00 บาท". Each account
- * follows its bank's four-letter code, its first and last four digits showing (a ten-digit number padded with zeros
- * to twelve: KBank's 07…7982 is 0007XXXX7982); the sender's is kept as written. Money going out says "รายการ เงินออก".
+ * GSB NOW's card: "จากบัญชี KBNK 0007XXXX7982", "เข้าบัญชี GSBA 0204XXXX4202", "วันที่ / เวลา 12 ธ.ค. 2569 08:12 น.",
+ * "จำนวนเงิน 1,000.00 บาท", "จำนวนเงินคงเหลือ 1,000.00 บาท". Each account follows its bank's four-letter code, its
+ * first and last four digits showing (a ten-digit number padded with zeros to twelve: KBank's 07…7982 is
+ * 0007XXXX7982); the sender's is kept as written. Its title ("รายการ เงินเข้า", "รายการ เงินออก") is a picture: the
+ * direction comes from the card's notification line, "เงินเข้า: มีการฝาก/โอนเงิน …".
  */
 function parseGsb(flat: string): ParsedNotice {
   const read = parseLabelled(flat, "จำนวนเงินคงเหลือ");
@@ -134,10 +142,13 @@ function parseGsb(flat: string): ParsedNotice {
 
 const PARSERS: Record<NoticeSource, (flat: string) => ParsedNotice> = { scb: parseScb, kbank: parseKbank, bay: parseBay, gsb: parseGsb };
 
-/** One notification as the bank's LINE account wrote it (cards already turned into text). */
-export function parseNotice(source: NoticeSource, text: string): ParsedNotice {
+/**
+ * One notification as the bank's LINE account wrote it (cards already turned into text). `alt`, a card's line in
+ * LINE's notifications, decides money in or out only when the card's own words don't (GSB NOW draws its title).
+ */
+export function parseNotice(source: NoticeSource, text: string, alt = ""): ParsedNotice {
   const flat = flatten(text);
-  const dir = direction(flat);
+  const dir = direction(flat) ?? lead(flatten(alt));
   if (dir === "out") return { kind: "outgoing" };
   if (dir === null) return { kind: "other" };
   return PARSERS[source](flat);
