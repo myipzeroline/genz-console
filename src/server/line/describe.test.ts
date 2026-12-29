@@ -43,6 +43,11 @@ describe("a LINE failure written to the server log", () => {
     expect(text).toContain("本人確認が一時的にできません");
   });
 
+  test("once the library reads the QR sign-in's error right, its code and alertMessage pass through as they are", () => {
+    const error = new LibraryError("RequestError", "Request internal failed, qrCodeLogin(/acct/lgn/sq/v1) -> {}", { code: "ILLEGAL_ARGUMENT", alertMessage: "x" });
+    expect(describeFailure(error)).toContain("code=ILLEGAL_ARGUMENT reason=x");
+  });
+
   test("copes with a thrown value that is not an error", () => {
     expect(describeFailure("boom")).toBe("boom");
     expect(describeFailure(undefined)).toBe("undefined");
@@ -77,6 +82,13 @@ describe("what LINE's answer means for signing in", () => {
     expect(refusalOf(qr("E2EE_GROUP_TOO_MANY_MEMBERS", "本人確認が一時的にできません。しばらくしてからもう一度お試しください。"))).toBe("throttled");
     expect(refusalOf(qr("NOT_FOUND"))).toBe("throttled"); // RETRY_LATER
     expect(refusalOf(talk("EXCESSIVE_ACCESS"))).toBe("throttled");
+  });
+
+  test("LINE's wait is understood whether the library reads the QR sign-in's error right or not", () => {
+    const reason = "本人確認が一時的にできません。しばらくしてからもう一度お試しください。";
+    const right = new LibraryError("RequestError", "Request internal failed, qrCodeLogin(/acct/lgn/sq/v1) -> {}", { code: "INVALID_CONTEXT", alertMessage: reason });
+    expect(refusalOf(right)).toBe("throttled");
+    expect(refusalOf(new LibraryError("RequestError", "Request internal failed, qrCodeLogin(/acct/lgn/sq/v1) -> {}", { code: "NOT_ALLOWED_QR_CODE_LOGIN", alertMessage: "" }))).toBe("not_allowed");
   });
 
   test("an account that does not allow signing in by QR or on another device is not_allowed", () => {

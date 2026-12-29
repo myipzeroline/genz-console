@@ -13,10 +13,11 @@ const mask = (text: string) =>
 const CODE_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
 
 /**
- * Signing in by QR (/acct/lgn/sq/v1 and /acct/lp/lgn/sq/v1) answers with its own error codes, which the library
- * (linejs 3.6.13) reads as the chat service's, so their names come out wrong: INVALID_CONTEXT arrives as
- * E2EE_GROUP_TOO_MANY_MEMBERS, NOT_ALLOWED_QR_CODE_LOGIN as INVALID_STATE. This maps them back by their numbers.
- * Look again when upgrading the library.
+ * Signing in by QR (/acct/lgn/sq/v1 and /acct/lp/lgn/sq/v1) answers with its own error (code, alertMessage), which the
+ * library (linejs 3.6.13, still in 3.6.14) reads as the chat service's (code, reason), so the names come out wrong:
+ * INVALID_CONTEXT arrives as E2EE_GROUP_TOO_MANY_MEMBERS, NOT_ALLOWED_QR_CODE_LOGIN as INVALID_STATE. Read that way
+ * the error has a reason and no alertMessage, and only then is the code mapped back by its number; once the library
+ * reads it right (driver.test.ts notices) names and alertMessage pass through as they are.
  */
 const QR_PATH = /\(\/acct\/(?:lp\/)?lgn\/sq\/v1\)/;
 const QR_CODES: Record<string, string> = {
@@ -35,8 +36,10 @@ function lineAnswer(error: unknown): { code: string | null; raw: string | null; 
   if (!(error instanceof Error)) return { code: null, raw: null, reason: "" };
   const data = ((error as { data?: unknown }).data ?? {}) as Record<string, unknown>;
   const raw = typeof data.code === "string" || typeof data.code === "number" ? String(data.code) : null;
-  const code = raw !== null && QR_PATH.test(error.message) ? (QR_CODES[raw] ?? raw) : raw;
-  return { code, raw, reason: typeof data.reason === "string" ? data.reason : "" };
+  const misread = QR_PATH.test(error.message) && !("alertMessage" in data);
+  const code = raw !== null && misread ? (QR_CODES[raw] ?? raw) : raw;
+  const reason = [data.reason, data.alertMessage].find((v): v is string => typeof v === "string") ?? "";
+  return { code, raw, reason };
 }
 
 export type Refusal = "throttled" | "not_allowed" | "rejected";
