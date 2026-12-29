@@ -7,13 +7,13 @@
  *   - it is money coming in, read completely (amount and which of our accounts),
  *   - exactly one open deposit of that account asks for that exact amount (satang included) and the money
  *     came after the deposit was made and before it expired (plus a few minutes for slow notifications),
- *   - when the bank names the sender (SCB), the sender is the member's linked account (K PLUS and Krungsri
+ *   - when the bank names the sender (SCB, GSB), the sender is the member's linked account (K PLUS and Krungsri
  *     Simple name none).
  * Anything else is kept for staff with the reason, never guessed.
  */
 
-/** SCB Connect, K PLUS and Krungsri Simple: each source is its bank's code, and reads only that bank's accounts. */
-export const NOTICE_SOURCES = ["scb", "kbank", "bay"] as const;
+/** SCB Connect, K PLUS, Krungsri Simple and GSB NOW: each source is its bank's code, and reads only that bank's accounts. */
+export const NOTICE_SOURCES = ["scb", "kbank", "bay", "gsb"] as const;
 export type NoticeSource = (typeof NOTICE_SOURCES)[number];
 export const isNoticeSource = (v: unknown): v is NoticeSource => typeof v === "string" && (NOTICE_SOURCES as readonly string[]).includes(v);
 
@@ -21,13 +21,13 @@ export type IncomingNotice = {
   kind: "incoming";
   /** satang */
   amount: number;
-  /** our account as the bank masks it: "X-9909", "xxx-x-x4587-x", "XXX-1-55377-X" */
+  /** our account as the bank masks it: "X-9909", "xxx-x-x4587-x", "XXX-1-55377-X", "0204XXXX4202" */
   accountHint: string;
   /** the bank's own time of the transaction (to the minute), or null when not given */
   at: number | null;
   /** the account's balance after it, satang */
   balance: number | null;
-  /** who sent it, when the bank says (SCB); account and bank empty when they could not be read */
+  /** who sent it, when the bank says (SCB, GSB); account and bank empty when they could not be read */
   from: { name: string; account: string; bank: string } | null;
 };
 
@@ -93,13 +93,16 @@ function thaiDate(flat: string): number | null {
   return when ? bangkok(Number(when[1]), MONTHS.indexOf(when[2]) + 1, Number(when[3]), Number(when[4]), Number(when[5])) : null;
 }
 
+/** A masked account number written after its bank's code, as GSB NOW writes both accounts: "KBNK 0007XXXX7982". */
+const CODED = String.raw`([A-Z]{2,6})\s+([xX*\d][-xX*\d]{5,})`;
+
 /**
  * The incoming money of a notice that names it "จำนวนเงิน … บาท" and our account "เข้าบัญชี …" (masked, at least four
- * digits showing), with the balance after it under `balanceLabel`. No sender is named.
+ * digits showing, after the bank's code or not), with the balance after it under `balanceLabel`. No sender is read.
  */
 function parseLabelled(flat: string, balanceLabel: string): ParsedNotice {
   const amount = satang(new RegExp(String.raw`จำนวนเงิน\s*\+?\s*${MONEY}\s*บาท`).exec(flat)?.[1]);
-  const to = /เข้าบัญชี\s*([xX*\d][-xX*\d]{5,})/.exec(flat)?.[1];
+  const to = /เข้าบัญชี\s*(?:[A-Z]{2,6}\s+)?([xX*\d][-xX*\d]{5,})/.exec(flat)?.[1];
   if (amount === null || !to || !/\d{4}/.test(to)) return { kind: "unreadable" };
   const balance = satang(new RegExp(String.raw`${balanceLabel}\s*${MONEY}\s*บาท`).exec(flat)?.[1]);
   return { kind: "incoming", amount, accountHint: to, at: thaiDate(flat), balance, from: null };
@@ -115,7 +118,21 @@ const parseKbank = (flat: string) => parseLabelled(flat, "ยอดเงิน�
  */
 const parseBay = (flat: string) => parseLabelled(flat, "ยอดเงินในบัญชี");
 
-const PARSERS: Record<NoticeSource, (flat: string) => ParsedNotice> = { scb: parseScb, kbank: parseKbank, bay: parseBay };
+/**
+ * GSB NOW's card: "รายการ เงินเข้า", "จากบัญชี KBNK 0007XXXX7982", "เข้าบัญชี GSBA 0204XXXX4202",
+ * "วันที่ / เวลา 12 ธ.ค. 2569 08:12 น.", "จำนวนเงิน 1,000.00 บาท", "จำนวนเงินคงเหลือ 1,000.00 บาท". Each account
+ * follows its bank's four-letter code, its first and last four digits showing (a ten-digit number padded with zeros
+ * to twelve: KBank's 07…7982 is 0007XXXX7982); the sender's is kept as written. Money going out says "รายการ เงินออก".
+ */
+function parseGsb(flat: string): ParsedNotice {
+  const read = parseLabelled(flat, "จำนวนเงินคงเหลือ");
+  const sender = /จากบัญชี\s*(.+?)\s*(?=เข้าบัญชี|วันที่|จำนวนเงิน|$)/.exec(flat)?.[1];
+  if (read.kind !== "incoming" || !sender) return read;
+  const acct = new RegExp(String.raw`^(.*?)\s*${CODED}$`).exec(sender);
+  return { ...read, from: acct ? { name: acct[1], account: acct[3], bank: acct[2] } : { name: sender, account: "", bank: "" } };
+}
+
+const PARSERS: Record<NoticeSource, (flat: string) => ParsedNotice> = { scb: parseScb, kbank: parseKbank, bay: parseBay, gsb: parseGsb };
 
 /** One notification as the bank's LINE account wrote it (cards already turned into text). */
 export function parseNotice(source: NoticeSource, text: string): ParsedNotice {
@@ -133,15 +150,19 @@ const maskOf = (hint: string) =>
     .replace(/\*/g, "x");
 
 /**
- * Whether our account number fits the bank's masked one. Same length: digit by digit, x for hidden
- * (KBank xxx-x-x4587-x, Krungsri XXX-1-55377-X). Shorter: the visible digits are the end of the number
- * (SCB X-9909). At least four digits must be visible.
+ * Whether an account number fits the bank's masked one. Same length: digit by digit, x for hidden
+ * (KBank xxx-x-x4587-x, Krungsri XXX-1-55377-X, GSB 0204XXXX4202). Longer by leading zeros: the number padded
+ * to the bank's width (GSB shows KBank's ten digits 07…7982 as 0007XXXX7982). Shorter: the visible digits are
+ * the end of the number (SCB X-9909). At least four digits must be visible.
  */
 export function accountMatches(accountNo: string, hint: string): boolean {
   const digits = accountNo.replace(/\D/g, "");
   const mask = maskOf(hint);
   if (!digits || (mask.match(/\d/g)?.length ?? 0) < 4) return false;
-  if (mask.length === digits.length) return [...mask].every((ch, i) => ch === "x" || ch === digits[i]);
+  const fits = (m: string) => [...m].every((ch, i) => ch === "x" || ch === digits[i]);
+  if (mask.length === digits.length) return fits(mask);
+  const pad = mask.length - digits.length;
+  if (pad > 0 && /^0+$/.test(mask.slice(0, pad))) return fits(mask.slice(pad));
   const tail = mask.replace(/^x+/, "");
   return !tail.includes("x") && digits.endsWith(tail);
 }
@@ -156,15 +177,15 @@ export function noticeFingerprint(source: NoticeSource, n: IncomingNotice): stri
   return `${source}:${maskOf(n.accountHint)}:${n.amount}:${n.balance}:${Math.floor(n.at / 60_000)}`;
 }
 
-/** Thai (and English) bank names as SCB writes them → our bank codes. */
+/** Thai (and English) bank names as SCB writes them, and GSB NOW's codes seen so far (KBNK, GSBA) → our bank codes. */
 const BANK_NAMES: [RegExp, string][] = [
-  [/กสิกร|kbank|kasikorn/i, "kbank"],
+  [/กสิกร|kbank|kasikorn|^kbnk$/i, "kbank"],
   [/ไทยพาณิชย์|^scb$|siam commercial/i, "scb"],
   [/กรุงเทพ|^bbl$|bangkok bank/i, "bbl"],
   [/กรุงไทย|^ktb$|krungthai/i, "ktb"],
   [/กรุงศรี|^bay$|krungsri/i, "bay"],
   [/ทหารไทย|ธนชาต|ทีทีบี|^ttb$/i, "ttb"],
-  [/ออมสิน|^gsb$/i, "gsb"],
+  [/ออมสิน|^gsba?$/i, "gsb"],
   [/ธ\.?ก\.?ส|เพื่อการเกษตร|^baac$/i, "baac"],
   [/เกียรตินาคิน|^kkp$/i, "kkp"],
   [/ซีไอเอ็มบี|^cimb/i, "cimb"],
@@ -185,15 +206,16 @@ export function senderBankCode(name: string): string | null {
 }
 
 /**
- * Whether the bank's sender is the member's linked account (same bank, same last four digits).
- * null when the notice names no sender (KBank): there is nothing to compare.
+ * Whether the bank's sender is the member's linked account: the digits the bank shows (SCB the last four, GSB the
+ * first and last four) and the same bank. GSB NOW names banks by codes of its own, known only once seen (KBNK,
+ * GSBA): another code leaves the digits to decide. null when the notice names no sender (K PLUS, Krungsri Simple):
+ * there is nothing to compare.
  */
 export function senderMatches(from: IncomingNotice["from"], member: { bankCode: string | null; bankAccount: string | null }): boolean | null {
   if (!from) return null;
-  const sent = from.account.replace(/\D/g, "");
-  const mine = (member.bankAccount ?? "").replace(/\D/g, "");
-  if (sent.length < 4 || mine.length < 4 || !member.bankCode) return false;
-  return mine.endsWith(sent.slice(-4)) && senderBankCode(from.bank) === member.bankCode;
+  if (!member.bankCode || !accountMatches(member.bankAccount ?? "", from.account)) return false;
+  const bank = senderBankCode(from.bank);
+  return bank === member.bankCode || (bank === null && /^[A-Z]{2,6}$/.test(from.bank));
 }
 
 export type ReviewReason =
@@ -295,8 +317,8 @@ export function decideMatch(notice: { amount: number; at: number }, deposits: De
 
 /**
  * Whether a bank account may be bound to a LINE contact for its notifications: only a deposit account, read
- * in its own bank's format (SCB Connect for SCB, K PLUS for KBank, Krungsri Simple for Krungsri), with a real
- * LINE contact. Both empty: unbound.
+ * in its own bank's format (SCB Connect for SCB, K PLUS for KBank, Krungsri Simple for Krungsri, GSB NOW for
+ * GSB), with a real LINE contact. Both empty: unbound.
  */
 export function bindingProblem(kind: string, bankCode: string, b: { source: string | null; mid: string | null }): "source" | "mid" | null {
   if (b.source === null && b.mid === null) return null;

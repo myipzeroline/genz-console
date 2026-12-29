@@ -67,4 +67,29 @@ describe("a bank's notification card, read as text, then as money in", () => {
     expect(read).toBe("รายการเงินเข้า\n23 ก.ย. 2569 15:14\nจำนวนเงิน\n6,000.00 บาท\nประเภท เงินโอน\nเข้าบัญชี XXX-1-55377-X\nยอดเงินในบัญชี 14,122.15 บาท");
     expect(parseNotice("bay", read!)).toMatchObject({ kind: "incoming", amount: 6_000_00, accountHint: "XXX-1-55377-X", balance: 14_122_15 });
   });
+
+  test("a card laid out as GSB NOW's: the title over two lines beside a picture, label and value rows, each account after its bank's code", () => {
+    const header = box("horizontal", box("vertical", text("รายการ"), text("เงินเข้า")), { type: "image", url: "https://x" });
+    const row = (label: string, value: string) => box("horizontal", text(label), text(value));
+    const body = box(
+      "vertical",
+      row("จากบัญชี", "KBNK 0007XXXX7982"),
+      row("เข้าบัญชี", "GSBA 0204XXXX4202"),
+      row("วันที่ / เวลา", "12 ธ.ค. 2569 08:12 น."),
+      row("จำนวนเงิน", "1,000.00 บาท"),
+      { type: "separator" },
+      row("จำนวนเงินคงเหลือ", "1,000.00 บาท"),
+    );
+    const read = card({ type: "bubble", header, body });
+    expect(read).toBe(
+      "รายการ\nเงินเข้า\nจากบัญชี KBNK 0007XXXX7982\nเข้าบัญชี GSBA 0204XXXX4202\nวันที่ / เวลา 12 ธ.ค. 2569 08:12 น.\nจำนวนเงิน 1,000.00 บาท\nจำนวนเงินคงเหลือ 1,000.00 บาท",
+    );
+    expect(parseNotice("gsb", read!)).toMatchObject({
+      kind: "incoming",
+      amount: 1_000_00,
+      accountHint: "0204XXXX4202",
+      balance: 1_000_00,
+      from: { account: "0007XXXX7982", bank: "KBNK" },
+    });
+  });
 });

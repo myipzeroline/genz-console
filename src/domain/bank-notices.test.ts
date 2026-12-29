@@ -42,6 +42,21 @@ const BAY_FEE = `รายการเงินออก
 จากบัญชี XXX-1-55377-X
 ยอดเงินในบัญชี 8,122.15 บาท`;
 
+// GSB NOW's cards from the owner's screenshot (29 Dec 2026): money in from a KBank account (ten digits starting 07,
+// shown padded to twelve), and the top of money going out.
+const GSB = `รายการ
+เงินเข้า
+จากบัญชี KBNK 0007XXXX7982
+เข้าบัญชี GSBA 0204XXXX4202
+วันที่ / เวลา 12 ธ.ค. 2569 08:12 น.
+จำนวนเงิน 1,000.00 บาท
+จำนวนเงินคงเหลือ 1,000.00 บาท`;
+
+const GSB_OUT = `รายการ
+เงินออก
+จากบัญชี GSBA 0204XXXX4202
+วันที่ / เวลา 12 ธ.ค. 2569 22:16 น.`;
+
 /** Bangkok wall-clock time as epoch ms. */
 const bkk = (y: number, mo: number, d: number, h: number, mi: number) => Date.UTC(y, mo - 1, d, h, mi) - 7 * 3_600_000;
 
@@ -148,6 +163,47 @@ describe("reading Krungsri Simple notifications", () => {
   });
 });
 
+describe("reading GSB NOW notifications", () => {
+  test("reads the sample: the amount, our account after its bank's code, the bank's time, the balance and the sender", () => {
+    expect(parseNotice("gsb", GSB)).toEqual({
+      kind: "incoming",
+      amount: 1_000_00,
+      accountHint: "0204XXXX4202",
+      at: bkk(2026, 12, 12, 8, 12),
+      balance: 1_000_00,
+      from: { name: "", account: "0007XXXX7982", bank: "KBNK" },
+    });
+  });
+
+  test("reads it on one line, or with the title on one line", () => {
+    expect(parseNotice("gsb", GSB.replace(/\n/g, " "))).toEqual(parseNotice("gsb", GSB));
+    expect(parseNotice("gsb", GSB.replace("รายการ\nเงินเข้า", "รายการเงินเข้า"))).toEqual(parseNotice("gsb", GSB));
+  });
+
+  test("money going out is told apart and never read as money in; news is not money", () => {
+    expect(parseNotice("gsb", GSB_OUT)).toEqual({ kind: "outgoing" });
+    expect(parseNotice("gsb", GSB.replace("เงินเข้า", "เงินออก"))).toEqual({ kind: "outgoing" });
+    expect(parseNotice("gsb", "แซงก่อนใคร ลดหย่อนภาษี ให้ทัน ก่อนสิ้นปี กองทุน ประกัน")).toEqual({ kind: "other" });
+  });
+
+  test("a card without the amount or our account is for staff; the balance is never taken for the amount", () => {
+    expect(parseNotice("gsb", GSB.replace("เข้าบัญชี GSBA 0204XXXX4202\n", ""))).toEqual({ kind: "unreadable" });
+    expect(parseNotice("gsb", GSB.replace("จำนวนเงิน 1,000.00 บาท\n", ""))).toEqual({ kind: "unreadable" });
+  });
+
+  test("a sender it cannot read is kept as written; a card naming none has none", () => {
+    const r = parseNotice("gsb", GSB.replace("KBNK 0007XXXX7982", "พร้อมเพย์"));
+    expect(r.kind === "incoming" && r.from).toEqual({ name: "พร้อมเพย์", account: "", bank: "" });
+    const none = parseNotice("gsb", GSB.replace("จากบัญชี KBNK 0007XXXX7982\n", ""));
+    expect(none.kind === "incoming" && none.from).toBeNull();
+  });
+
+  test("one transaction gives one fingerprint", () => {
+    const r = parseNotice("gsb", GSB);
+    expect(r.kind === "incoming" && noticeFingerprint("gsb", r)).toBe(`gsb:0204xxxx4202:100000:100000:${Math.floor(bkk(2026, 12, 12, 8, 12) / 60_000)}`);
+  });
+});
+
 describe("which of our accounts a notice is about", () => {
   test("SCB shows the last four digits", () => {
     expect(accountMatches("1234569909", "X-9909")).toBe(true);
@@ -168,6 +224,19 @@ describe("which of our accounts a notice is about", () => {
     expect(accountMatches("123-1-55377-9", "XXX-1-55377-X")).toBe(true);
     expect(accountMatches("1239553779", "XXX-1-55377-X")).toBe(false);
     expect(accountMatches("123155377", "XXX-1-55377-X")).toBe(false);
+  });
+
+  test("GSB shows the first and last four digits of twelve: its own account as it is, a ten-digit one padded with zeros", () => {
+    expect(accountMatches("020412344202", "0204XXXX4202")).toBe(true);
+    expect(accountMatches("0204-1234-4202", "0204XXXX4202")).toBe(true);
+    expect(accountMatches("020512344202", "0204XXXX4202")).toBe(false);
+    // KBank's 071-2-34798-2 is 0007XXXX7982
+    expect(accountMatches("0712347982", "0007XXXX7982")).toBe(true);
+    expect(accountMatches("071-2-34798-2", "0007XXXX7982")).toBe(true);
+    expect(accountMatches("0812347982", "0007XXXX7982")).toBe(false);
+    expect(accountMatches("0712347983", "0007XXXX7982")).toBe(false);
+    // only zeros pad: a shorter number is not the end of the shown one
+    expect(accountMatches("12347982", "0007XXXX7982")).toBe(false);
   });
 
   test("too few digits never decide", () => {
@@ -197,8 +266,8 @@ describe("one bank transaction is counted once", () => {
   });
 });
 
-describe("who sent the money (SCB names the sender)", () => {
-  test("knows the banks by the names SCB writes", () => {
+describe("who sent the money (SCB and GSB name the sender)", () => {
+  test("knows the banks by the names SCB writes, and by GSB NOW's codes seen so far", () => {
     expect(senderBankCode("กสิกรไทย")).toBe("kbank");
     expect(senderBankCode("ธนาคารไทยพาณิชย์")).toBe("scb");
     expect(senderBankCode("กรุงไทย")).toBe("ktb");
@@ -206,7 +275,21 @@ describe("who sent the money (SCB names the sender)", () => {
     expect(senderBankCode("กรุงศรีอยุธยา")).toBe("bay");
     expect(senderBankCode("ทหารไทยธนชาต")).toBe("ttb");
     expect(senderBankCode("ออมสิน")).toBe("gsb");
+    expect(senderBankCode("KBNK")).toBe("kbank");
+    expect(senderBankCode("GSBA")).toBe("gsb");
     expect(senderBankCode("พร้อมเพย์")).toBeNull();
+  });
+
+  test("GSB's sender: the first and last digits it shows, and the bank when its code is known", () => {
+    const from = { name: "", account: "0007XXXX7982", bank: "KBNK" };
+    expect(senderMatches(from, { bankCode: "kbank", bankAccount: "071-2-34798-2" })).toBe(true);
+    expect(senderMatches(from, { bankCode: "kbank", bankAccount: "0812347982" })).toBe(false); // starts 08, not 07
+    expect(senderMatches(from, { bankCode: "scb", bankAccount: "0712347982" })).toBe(false); // KBNK is KBank
+    expect(senderMatches({ name: "", account: "0201XXXX5555", bank: "GSBA" }, { bankCode: "gsb", bankAccount: "020199995555" })).toBe(true);
+    // a code not seen yet leaves the digits to decide; a bank name SCB writes is always known
+    expect(senderMatches({ ...from, bank: "ABCD" }, { bankCode: "bbl", bankAccount: "0712347982" })).toBe(true);
+    expect(senderMatches({ ...from, bank: "ABCD" }, { bankCode: "bbl", bankAccount: "0712347983" })).toBe(false);
+    expect(senderMatches({ name: "นาย ก", account: "X-7982", bank: "ธนาคารอื่น" }, { bankCode: "bbl", bankAccount: "0712347982" })).toBe(false);
   });
 
   test("the sender must be the member's linked account: same bank, same last four digits", () => {
@@ -290,10 +373,11 @@ describe("matching a notice to a deposit", () => {
 
 describe("binding a bank account to the bank's LINE account", () => {
   const mid = "u0123456789abcdef0123456789abcdef";
-  test("SCB, KBank and Krungsri deposit accounts can be bound to a LINE contact", () => {
+  test("SCB, KBank, Krungsri and GSB deposit accounts can be bound to a LINE contact", () => {
     expect(bindingProblem("deposit", "scb", { source: "scb", mid })).toBeNull();
     expect(bindingProblem("deposit", "kbank", { source: "kbank", mid })).toBeNull();
     expect(bindingProblem("deposit", "bay", { source: "bay", mid })).toBeNull();
+    expect(bindingProblem("deposit", "gsb", { source: "gsb", mid })).toBeNull();
     expect(bindingProblem("deposit", "scb", { source: null, mid: null })).toBeNull();
   });
 
@@ -303,6 +387,8 @@ describe("binding a bank account to the bank's LINE account", () => {
     expect(bindingProblem("withdraw", "scb", { source: "scb", mid })).toBe("source");
     expect(bindingProblem("withdraw", "bay", { source: "bay", mid })).toBe("source");
     expect(bindingProblem("deposit", "bay", { source: "kbank", mid })).toBe("source");
+    expect(bindingProblem("deposit", "gsb", { source: "bay", mid })).toBe("source");
+    expect(bindingProblem("withdraw", "gsb", { source: "gsb", mid })).toBe("source");
     expect(bindingProblem("deposit", "scb", { source: "scb", mid: null })).toBe("mid");
     expect(bindingProblem("deposit", "scb", { source: "scb", mid: "not-a-mid" })).toBe("mid");
   });

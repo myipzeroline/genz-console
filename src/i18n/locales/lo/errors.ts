@@ -253,7 +253,7 @@ export const errors: typeof th = {
     bankListSaved: "ບັນທຶກທະນາຄານທີ່ສະມາຊິກເລືອກໄດ້ແລ້ວ",
     bankListUnknown: "ບໍ່ພົບທະນາຄານນີ້",
     bankListLastOne: "ຕ້ອງເປີດໃຫ້ສະມາຊິກເລືອກໄດ້ຢ່າງໜ້ອຍ 1 ທະນາຄານ",
-    bankNotifySource: "ຕັ້ງແຈ້ງເຕືອນ LINE ໄດ້ສະເພາະບັນຊີຮັບຝາກ SCB, KBank ຫຼື ກຸງສີ",
+    bankNotifySource: "ຕັ້ງແຈ້ງເຕືອນ LINE ໄດ້ສະເພາະບັນຊີຮັບຝາກ SCB, KBank, ກຸງສີ ຫຼື ອອມສິນ",
     bankNotifyMid: "ເລືອກບັນຊີ LINE ຂອງທະນາຄານຈາກລາຍຊື່ທີ່ບັນທຶກແຊັດໄວ້",
     bankNotifyOwner: "ສະເພາະເຈົ້າຂອງລະບົບຜູກບັນຊີທະນາຄານກັບ LINE ໄດ້",
     bankGroups: "ເລືອກຢ່າງໜ້ອຍ 1 ກຸ່ມທີ່ຈະເຫັນບັນຊີນີ້ (ຖ້າບໍ່ໃຫ້ໃຜເຫັນ ໃຫ້ປິດໃຊ້ງານບັນຊີແທນ)",

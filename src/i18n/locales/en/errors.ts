@@ -253,7 +253,7 @@ export const errors: typeof th = {
     bankListSaved: "Banks members can pick saved",
     bankListUnknown: "Bank not found",
     bankListLastOne: "Keep at least 1 bank open to members",
-    bankNotifySource: "LINE notifications can be set for SCB, KBank or Krungsri deposit accounts only",
+    bankNotifySource: "LINE notifications can be set for SCB, KBank, Krungsri or GSB deposit accounts only",
     bankNotifyMid: "Pick the bank's LINE account from the recorded contacts",
     bankNotifyOwner: "Only the owner can bind a bank account to LINE",
     bankGroups: "Tick at least one group to see this account (to show it to nobody, switch the account off instead)",

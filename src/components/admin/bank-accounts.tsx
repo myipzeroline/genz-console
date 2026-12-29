@@ -110,7 +110,7 @@ export function BankAccountForm({
   const capText = (satang: number | null) => (satang === null ? b.noCap : bahtText(satang));
   const [notifyOn, setNotifyOn] = useState(!!account?.notify);
   const [notifyMid, setNotifyMid] = useState(account?.notify?.mid ?? line?.contacts[0]?.mid ?? "");
-  // Bank notices read SCB Connect, K PLUS and Krungsri Simple: deposit accounts of those three banks only.
+  // Bank notices read SCB Connect, K PLUS, Krungsri Simple and GSB NOW: deposit accounts of those four banks only.
   const lineFits = v.kind === "deposit" && isNoticeSource(v.bankCode);
   // TrueMoney Wallet: numbered by its phone, told of money by its webhook (set up on the account's card), not by LINE.
   const wallet = isWalletBank(v.bankCode);
