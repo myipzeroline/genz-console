@@ -19,7 +19,8 @@ const money = (satang: number) => `฿${formatBaht(satang)}`;
 /** A deposit's number, tap to copy in Telegram. */
 const ref = (number: string) => `<code>${e(number)}</code>`;
 const when = (ms: number) => `${formatThaiDate(ms)} ${formatClock(ms)}`;
-const account = (a: { bank: string; hint: string; name: string }) => `${a.bank.toUpperCase()} ${e(a.hint)}${a.name ? ` (${e(a.name)})` : ""}`;
+const bankLabel = (code: string) => (code === "truemoney" ? "TrueMoney" : code.toUpperCase());
+const account = (a: { bank: string; hint: string; name: string }) => `${bankLabel(a.bank)} ${e(a.hint)}${a.name ? ` (${e(a.name)})` : ""}`;
 
 export function creditedText(d: {
   /** the deposit's number */
@@ -66,6 +67,11 @@ export const REVIEW_REASONS: Record<ReviewReason, string> = {
   ambiguous: "มีรายการฝากยอดเดียวกันมากกว่าหนึ่งรายการ",
   sender_mismatch: "บัญชีผู้โอนไม่ตรงกับบัญชีที่สมาชิกผูกไว้",
   auto_off: "ปิดเติมอัตโนมัติอยู่ รอพนักงานตรวจ",
+  unsigned: "ยังไม่ได้ใส่ Secret key ของ TrueMoney ระบบจึงยืนยันไม่ได้ว่ามาจาก TrueMoney ตรวจในแอปก่อนเติม",
+  wallet_type: "ไม่ใช่การโอนจากวอลเล็ทถึงวอลเล็ท เบอร์ผู้โอนอาจไม่ใช่วอลเล็ทของสมาชิก",
+  unknown_phone: "ไม่พบสมาชิกที่สมัครด้วยเบอร์ผู้โอน",
+  member_off: "บัญชีสมาชิกเจ้าของเบอร์นี้ปิดใช้งานอยู่",
+  blocked: "สมาชิกเจ้าของเบอร์นี้อยู่ในรายการบล็อก",
 };
 
 export function reviewText(d: {
@@ -85,13 +91,48 @@ export function reviewText(d: {
   ].join("\n");
 }
 
-export function staffText(d: { action: "link" | "dismiss"; staff: string; amount: number | null; deposit: string | null; reason: string }): string {
+export function staffText(d: {
+  action: "link" | "dismiss" | "credit";
+  staff: string;
+  amount: number | null;
+  deposit: string | null;
+  reason: string;
+  /** "credit": the member staff credited money into a TrueMoney account to (their phone) */
+  phone?: string | null;
+}): string {
   const amount = d.amount !== null ? money(d.amount) : "-";
+  const deposit = d.deposit !== null ? ref(d.deposit) : "-";
   return [
     d.action === "link"
-      ? `🧾 <b>${e(d.staff)}</b> ผูกเงินเข้า ${amount} กับรายการ ${d.deposit !== null ? ref(d.deposit) : "-"}`
-      : `🗂 <b>${e(d.staff)}</b> ปิดเงินเข้า ${amount} โดยไม่ผูกกับรายการฝาก`,
+      ? `🧾 <b>${e(d.staff)}</b> ผูกเงินเข้า ${amount} กับรายการ ${deposit}`
+      : d.action === "credit"
+        ? `🧾 <b>${e(d.staff)}</b> เติมเงินเข้า TrueMoney ${amount} ให้สมาชิก ${e(maskPhone(d.phone ?? null))} รายการ ${deposit}`
+        : `🗂 <b>${e(d.staff)}</b> ปิดเงินเข้า ${amount} โดยไม่ผูกกับรายการฝาก`,
     `เหตุผล: ${e(d.reason)}`,
+  ].join("\n");
+}
+
+/**
+ * Money into a TrueMoney account waiting for staff (domain/wallet-notices.ts): why, the sender (their number masked) and
+ * the member who signed up with it, when there is one.
+ */
+export function walletReviewText(d: {
+  reason: ReviewReason;
+  amount: number;
+  account: { bank: string; hint: string; name: string } | null;
+  at: number | null;
+  /** TrueMoney's kind (P2P, PROMPTPAY_IN…) */
+  type: string | null;
+  from: { name: string | null; phone: string | null };
+  member: { phone: string | null; name: string } | null;
+}): string {
+  const sender = [d.from.name, d.from.phone ? maskPhone(d.from.phone) : null].filter(Boolean).join(" ");
+  return [
+    `⚠️ <b>เงินเข้า TrueMoney รอตรวจ</b>: ${REVIEW_REASONS[d.reason]}`,
+    `ยอด <b>${money(d.amount)}</b>${d.account ? ` เข้า ${account(d.account)}` : ""}${d.at !== null ? ` · เวลาโอน ${when(d.at)}` : ""}`,
+    `จาก ${e(sender || "-")}${d.type ? ` (${e(d.type)})` : ""}`,
+    ...(d.member ? [`สมาชิกเจ้าของเบอร์ ${e(maskPhone(d.member.phone))}${d.member.name ? ` ${e(d.member.name)}` : ""}`] : []),
+    "ตรวจในแอป TrueMoney แล้วเติมให้สมาชิกได้ที่หลังบ้าน › รายการฝาก",
   ].join("\n");
 }
 

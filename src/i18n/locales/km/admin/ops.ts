@@ -79,6 +79,8 @@ export const ops: typeof th = {
         bank: "ផ្ទេរ · វិក្កយបត្រ",
         staff: "បុគ្គលិកបញ្ចូល",
         notice: "ការជូនដំណឹង LINE",
+        wallet: "TrueMoney",
+        walletNotice: "Webhook TrueMoney",
       },
       unmatched: "មិនទាន់ភ្ជាប់ការដាក់ប្រាក់",
       requested: "ស្នើ",

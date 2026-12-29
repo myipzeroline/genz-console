@@ -1,4 +1,4 @@
-import { BankNoticeActions } from "@/components/admin/bank-notices";
+import { BankNoticeActions, WalletNoticeActions } from "@/components/admin/bank-notices";
 import { ReviewButtons } from "@/components/admin/forms";
 import {
   AccountCell,
@@ -24,8 +24,12 @@ import type { Dict } from "@/i18n/dictionaries";
 import { fmt } from "@/i18n/format";
 import { bankShort } from "@/i18n/labels";
 import type { DepositListRow, DepositsPage } from "@/server/data/money";
+import { isWalletType } from "@/domain/wallet-notices";
 
 const STATUS_TONE: Record<string, BadgeTone> = { awaiting: "neutral", pending: "warning", approved: "success", rejected: "danger", expired: "outline" };
+
+/** How money came into a TrueMoney account (P2P, PROMPTPAY_IN…), as staff read it; a kind it does not know as TrueMoney wrote it. */
+const walletKind = (type: string | null, t: Dict) => (isWalletType(type) ? t.admin.content.bankNotices.walletTypes[type] : type);
 
 /**
  * The deposits list as a payments console shows transactions: the row's place and a button that opens the
@@ -121,8 +125,9 @@ function DepositRow({ no, r, d, t, manage }: { no: number; r: Deposit; d: Deposi
       <Td align="right">
         <Figures
           rows={[
-            { label: r.channel === "staff" ? dp.credited : dp.requested, value: <Money satang={r.amount} />, strong: true },
-            ...(r.received !== null ? [{ label: dp.received, value: <Money satang={r.received} /> }] : []),
+            // Credited by staff by hand, or from TrueMoney (no amount asked for first): what was credited.
+            { label: r.channel === "staff" || r.channel === "wallet" ? dp.credited : dp.requested, value: <Money satang={r.amount} />, strong: true },
+            ...(r.received !== null && r.channel !== "wallet" ? [{ label: dp.received, value: <Money satang={r.received} /> }] : []),
             ...(r.bonus > 0 ? [{ label: dp.bonus, value: <Money satang={r.bonus} /> }] : []),
             // Credited by staff by hand: what they typed with it (the bank's reference).
             ...(r.staffNote ? [{ label: dp.staffNote, value: <span className="text-ink-2">{r.staffNote}</span> }] : []),
@@ -156,7 +161,11 @@ function DepositRow({ no, r, d, t, manage }: { no: number; r: Deposit; d: Deposi
       </Td>
       <Td>
         {r.payer ? (
-          <AccountCell bankCode={null} bankText={r.payer.bank} holder={r.payer.name} account={r.payer.account} m={m} />
+          r.channel === "wallet" ? (
+            <AccountCell bankCode="truemoney" bankText={walletKind(r.payer.bank, t)} holder={r.payer.name} account={r.payer.account} m={m} />
+          ) : (
+            <AccountCell bankCode={null} bankText={r.payer.bank} holder={r.payer.name} account={r.payer.account} m={m} />
+          )
         ) : (
           <AccountCell bankCode={r.memberBank.code} holder={r.memberBank.name} account={r.memberBank.account} m={m} />
         )}
@@ -197,6 +206,9 @@ function NoticeRow({ no, r, d, t, manage }: { no: number; r: Notice; d: Deposits
   const bn = t.admin.content.bankNotices;
   const waiting = r.status === "review";
   const act = waiting && d.can.deposit && r.amount !== null;
+  // TrueMoney's webhook rather than a bank's LINE notice: credited to a member rather than matched to a deposit.
+  const wallet = r.source === "truemoney";
+  const via = wallet ? dp.channel.walletNotice : `${dp.channel.notice} · ${bankShort(r.source, t)}`;
   return (
     <>
       <tr className={waiting ? WAIT_ROW : undefined}>
@@ -222,15 +234,19 @@ function NoticeRow({ no, r, d, t, manage }: { no: number; r: Notice; d: Deposits
             <LogoName
               logo={<BankTile code={r.to.bankCode} />}
               name={`${bankShort(r.to.bankCode, t)} ··${r.to.last4}`}
-              sub={`${dp.channel.notice} · ${bankShort(r.source, t)}`}
+              sub={via}
             />
           ) : (
-            <span className="text-xs text-ink-3">{`${dp.channel.notice} · ${bankShort(r.source, t)}`}</span>
+            <span className="text-xs text-ink-3">{via}</span>
           )}
         </Td>
         <Td>
           {r.payer ? (
-            <AccountCell bankCode={null} bankText={r.payer.bank} holder={r.payer.name} account={r.payer.account} m={m} />
+            wallet ? (
+              <AccountCell bankCode="truemoney" bankText={walletKind(r.payer.bank, t)} holder={r.payer.name} account={r.payer.account} m={m} />
+            ) : (
+              <AccountCell bankCode={null} bankText={r.payer.bank} holder={r.payer.name} account={r.payer.account} m={m} />
+            )
           ) : (
             <span className="text-ink-3">-</span>
           )}
@@ -253,7 +269,11 @@ function NoticeRow({ no, r, d, t, manage }: { no: number; r: Notice; d: Deposits
         <tr className={`${WAIT_ROW} border-t-0!`}>
           <td colSpan={manage ? 10 : 9} className="px-3 pt-0 pb-3">
             <div className="sticky left-3 max-w-2xl">
-              <BankNoticeActions notice={{ id: r.id, amount: r.amount!, linkable: r.to !== null }} candidates={r.candidates} />
+              {wallet ? (
+                <WalletNoticeActions notice={{ id: r.id, amount: r.amount! }} owner={r.owner} />
+              ) : (
+                <BankNoticeActions notice={{ id: r.id, amount: r.amount!, linkable: r.to !== null }} candidates={r.candidates} />
+              )}
             </div>
           </td>
         </tr>

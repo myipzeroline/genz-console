@@ -45,6 +45,8 @@ import {
   saveBankAccount,
   saveDepositRules,
   setBankAutoCredit,
+  renewWebhookToken,
+  setWebhookSecret,
   type BankAccountInput,
   type BankError,
   type DepositRulesError,
@@ -81,6 +83,7 @@ import type { GatewayInput } from "@/domain/payment-gateways";
 import { moveBank, switchBank, type BankListError } from "@/server/services/bank-list";
 import { saveTicker } from "@/server/services/ticker";
 import { dismissNotice, linkNotice } from "@/server/services/bank-notices";
+import { creditWalletNotice } from "@/server/services/wallet-notices";
 import { retryTelegram, saveTelegram, testTelegram, type TelegramInput } from "@/server/services/telegram";
 import { sendWithdrawalToGateway } from "@/server/services/payouts";
 import { cleanBroadcast, parseAudience } from "@/domain/push";
@@ -511,6 +514,10 @@ const bankMessage = (e: Dict["errors"], error: BankError) =>
     hours: e.admin.bankHours,
     cap: e.admin.bankCap,
     notReady: e.admin.bankRulesNotReady,
+    walletNo: e.admin.bankWalletNo,
+    secret: e.admin.bankWebhookSecret,
+    sealKey: e.admin.bankWebhookSealKey,
+    notWallet: e.admin.bankNotWallet,
   })[error];
 
 /**
@@ -579,6 +586,26 @@ export async function setBankAutoCreditAction(id: number, on: boolean): Promise<
   return r.ok ? done(on === true ? g.e.admin.bankAutoOn : g.e.admin.bankAutoOff) : { ok: false, error: bankMessage(g.e, r.error) };
 }
 
+/** The secret key the TrueMoney app gave for this account's webhook address: kept sealed, never shown again. */
+export async function setWebhookSecretAction(id: number, secret: string): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.bankNotFound };
+  const r = await setWebhookSecret(id, typeof secret === "string" ? secret : "", { id: g.viewer.id, ip: g.ip });
+  if (r.ok) return done(g.e.admin.bankWebhookSecretSaved);
+  return { ok: false, error: r.error === "notReady" ? g.e.admin.bankWebhookNotReady : bankMessage(g.e, r.error) };
+}
+
+/** A new webhook address for a TrueMoney account; the old one stops working at once. */
+export async function renewWebhookTokenAction(id: number): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.bankNotFound };
+  const r = await renewWebhookToken(id, { id: g.viewer.id, ip: g.ip });
+  if (r.ok) return done(g.e.admin.bankWebhookRenewed);
+  return { ok: false, error: r.error === "notReady" ? g.e.admin.bankWebhookNotReady : bankMessage(g.e, r.error) };
+}
+
 /* ---------- bank notices (deposits matched from the banks' LINE notifications) ---------- */
 
 const noticeMessage = (e: Dict["errors"], error: string) =>
@@ -608,6 +635,20 @@ export async function dismissBankNoticeAction(noticeId: number, reason: string):
   if (!isId(noticeId)) return { ok: false, error: g.e.admin.noticeNotFound };
   const r = await dismissNotice(noticeId, reasonOf(reason), { id: g.viewer.id, ip: g.ip, name: g.viewer.name });
   return r.ok ? done(g.e.admin.noticeDismissed) : { ok: false, error: noticeMessage(g.e, r.error) };
+}
+
+/**
+ * Money into a TrueMoney account that waits for review, credited by staff to the member it belongs to, as a deposit of
+ * what came in. `member`: the one offered (by id), or the phone number or username staff typed.
+ */
+export async function creditWalletNoticeAction(noticeId: number, member: { userId?: unknown; who?: unknown }, reason: string): Promise<ActionResult> {
+  const g = await gate("finance.deposit");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(noticeId)) return { ok: false, error: g.e.admin.noticeNotFound };
+  const target = isId(member?.userId) ? { userId: member.userId } : { who: typeof member?.who === "string" ? member.who : "" };
+  const r = await creditWalletNotice(noticeId, target, reasonOf(reason), { id: g.viewer.id, ip: g.ip, name: g.viewer.name });
+  if (!r.ok) return { ok: false, error: r.error === "member" ? g.e.admin.noticeWalletMember : noticeMessage(g.e, r.error) };
+  return done(fmt(g.e.admin.noticeWalletCredited, { amount: `฿${formatBaht(r.amount)}`, member: [r.phone, r.name].filter(Boolean).join(" "), ref: r.ref }));
 }
 
 /* ---------- Telegram ---------- */

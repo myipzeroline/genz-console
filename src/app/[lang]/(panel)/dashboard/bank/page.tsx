@@ -293,8 +293,8 @@ function MoneyStrip({ d, t }: { d: DashboardData; t: Dict }) {
   const m = d.money;
   const c = d.channels;
   const avg = (p: { n: number; sum: number }) => (p.n > 0 ? Math.round(p.sum / p.n) : 0);
-  const auto = c ? { n: c.qr.n + c.line.n, sum: c.qr.sum + c.line.sum } : null;
-  const autoPct = c && c.qr.sum + c.line.sum + c.staff.sum > 0 ? sharePercents([auto!.sum, c.staff.sum])[0] : null;
+  const auto = c ? { n: c.qr.n + c.line.n + c.wallet.n, sum: c.qr.sum + c.line.sum + c.wallet.sum } : null;
+  const autoPct = c && c.qr.sum + c.line.sum + c.wallet.sum + c.staff.sum > 0 ? sharePercents([auto!.sum, c.staff.sum])[0] : null;
   const q = d.queue;
   const waiting = (q?.deposits.n ?? 0) + (q?.withdrawals.n ?? 0) + (d.notices?.n ?? 0);
   return (

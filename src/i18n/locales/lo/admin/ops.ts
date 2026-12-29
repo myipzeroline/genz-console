@@ -79,6 +79,8 @@ export const ops: typeof th = {
         bank: "ໂອນ · ສະລິບ",
         staff: "ພະນັກງານເຕີມ",
         notice: "ແຈ້ງເຕືອນ LINE",
+        wallet: "TrueMoney",
+        walletNotice: "Webhook TrueMoney",
       },
       unmatched: "ຍັງບໍ່ຜູກລາຍການຝາກ",
       requested: "ຂໍ",

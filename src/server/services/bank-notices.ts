@@ -251,9 +251,12 @@ const memberOf = (userId: number) =>
     userId,
   );
 
-/** Match the notices waiting to be matched (oldest first). Returns how many were credited. */
+/**
+ * Match the notices from LINE waiting to be matched (oldest first). Returns how many were credited. TrueMoney's
+ * (source "truemoney") are matched by the phone they came from instead (wallet-notices.ts).
+ */
 export async function matchBankNotices(now = Date.now()): Promise<number> {
-  const waiting = await q<{ id: number }>("SELECT id FROM bank_notices WHERE status = 'new' ORDER BY id LIMIT 50");
+  const waiting = await q<{ id: number }>("SELECT id FROM bank_notices WHERE status = 'new' AND source <> 'truemoney' ORDER BY id LIMIT 50");
   let credited = 0;
   for (const { id } of waiting) {
     const r = await matchOne(Number(id), now).catch((error: unknown) => {
@@ -355,7 +358,7 @@ async function matchOne(noticeId: number, now: number): Promise<{ credited: bool
 }
 
 /** Link a notice and a deposit both ways; each side must still be free (unique keys back this up). */
-async function settle(noticeId: number, depositId: number, by: "auto" | "late" | "slip" | "staff", now: number, staff?: { id: number; note: string }) {
+export async function settle(noticeId: number, depositId: number, by: "auto" | "late" | "slip" | "staff", now: number, staff?: { id: number; note: string }) {
   const d = await run("UPDATE deposits SET notice_id = ? WHERE id = ? AND notice_id IS NULL", noticeId, depositId);
   if (d.changes !== 1) throw new Error(`deposit ${depositId} already has a bank notice`);
   const n = await run(

@@ -39,5 +39,6 @@ export const ledger: typeof th = {
     tcrb: { name: "Thai Credit Bank", short: "Thai Credit" },
     citi: { name: "Citibank", short: "Citi" },
     hsbc: { name: "HSBC", short: "HSBC" },
+    truemoney: { name: "TrueMoney Wallet", short: "TrueMoney" },
   } as Record<string, { name: string; short: string }>,
 };

@@ -111,7 +111,13 @@ async function latestDeposits() {
   // Before the bank-notice (19) and gateway (17) columns every deposit was a transfer.
   return (
     (await tolerateMissingColumn(
-      () => q<Row>(sql("CASE WHEN d.method = 'gateway' THEN 'qr' WHEN d.notice_id IS NOT NULL AND d.reviewed_by IS NULL THEN 'line' ELSE 'bank' END")),
+      () =>
+        q<Row>(
+          sql(
+            // Into a TrueMoney Wallet account: by TrueMoney, whoever credited it.
+            "CASE WHEN d.method = 'gateway' THEN 'qr' WHEN d.bank_account_id IN (SELECT id FROM bank_accounts WHERE bank_code = 'truemoney') THEN 'wallet' WHEN d.notice_id IS NOT NULL AND d.reviewed_by IS NULL THEN 'line' ELSE 'bank' END",
+          ),
+        ),
       null,
     )) ?? (await q<Row>(sql("'bank'")))
   );
@@ -246,7 +252,7 @@ export async function getOverview(input: { period?: string; from?: string; to?: 
         amount: Number(d.amount),
         status: d.status,
         at: Number(d.created_at),
-        channel: d.channel as "qr" | "line" | "bank",
+        channel: d.channel as "qr" | "line" | "bank" | "wallet",
       })),
     withdrawals:
       withdrawals &&

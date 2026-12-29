@@ -151,7 +151,7 @@ export function AccountCell({
   m,
 }: {
   bankCode: string | null;
-  /** the bank as a message named it, when there is no code */
+  /** the bank as a message named it, when there is no code; with a code, how the money came (shown in place of the code) */
   bankText?: string | null;
   holder: string | null;
   account: string | null;
@@ -159,7 +159,7 @@ export function AccountCell({
   copy?: boolean;
   m: Words;
 }) {
-  const bank = bankCode ? bankCode.toUpperCase() : bankText || null;
+  const bank = bankText || (bankCode ? bankCode.toUpperCase() : null);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-surface">

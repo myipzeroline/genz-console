@@ -79,6 +79,8 @@ export const ops: typeof th = {
         bank: "လွှဲ · ငွေလွှဲပြေစာ",
         staff: "ဝန်ထမ်းထည့်",
         notice: "LINE အသိပေးချက်",
+        wallet: "TrueMoney",
+        walletNotice: "TrueMoney Webhook",
       },
       unmatched: "ငွေသွင်းမှုနှင့် မချိတ်ရသေး",
       requested: "တောင်းဆို",

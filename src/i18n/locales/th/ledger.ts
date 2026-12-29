@@ -38,5 +38,6 @@ export const ledger = {
     tcrb: { name: "ธนาคารไทยเครดิต", short: "ไทยเครดิต" },
     citi: { name: "ธนาคารซิตี้แบงก์", short: "ซิตี้" },
     hsbc: { name: "ธนาคารเอชเอสบีซี", short: "เอชเอสบีซี" },
+    truemoney: { name: "ทรูมันนี่ วอลเล็ท", short: "ทรูมันนี่" },
   } as Record<string, { name: string; short: string }>,
 };

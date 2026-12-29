@@ -80,6 +80,8 @@ export const ops: typeof th = {
         bank: "Transfer · slip",
         staff: "Credited by staff",
         notice: "LINE notice",
+        wallet: "TrueMoney",
+        walletNotice: "TrueMoney webhook",
       },
       unmatched: "No deposit yet",
       requested: "Asked",

@@ -3,17 +3,19 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { BANKS } from "@/domain/banks";
+import { BANKS, isWalletBank } from "@/domain/banks";
 import { isNoticeSource } from "@/domain/bank-notices";
 import type { BankAccountKind } from "@/domain/bank-accounts";
 import { clockText, MEMBER_GROUPS, NO_RULES, parseAccountRules, type AccountRules, type DepositRules, type MemberGroup } from "@/domain/deposit-accounts";
 import { bahtText, groupRuleText, groupsText, hoursText } from "@/components/admin/bank-rules-text";
 import { useConfirm } from "@/components/admin/confirm";
+import { CopyLink } from "@/components/admin/payment-gateways";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/primitives";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n/client";
-import { fmt, formatNumber } from "@/i18n/format";
+import { fmt, formatNumber, formatStamp } from "@/i18n/format";
 import { bankName, bankShort } from "@/i18n/labels";
 import { changedRows, money, toSatang } from "@/domain/confirm";
 import type { AnyActionResult } from "@/lib/action";
@@ -21,10 +23,12 @@ import {
   adjustBankAccountAction,
   archiveBankAccountAction,
   moveBankAccountAction,
+  renewWebhookTokenAction,
   saveBankAccountAction,
   saveDepositRulesAction,
   setBankAutoCreditAction,
   setDepositCapAction,
+  setWebhookSecretAction,
 } from "@/server/actions/admin";
 
 const box = "h-10 rounded-control border border-line-strong bg-surface px-3";
@@ -108,6 +112,8 @@ export function BankAccountForm({
   const [notifyMid, setNotifyMid] = useState(account?.notify?.mid ?? line?.contacts[0]?.mid ?? "");
   // Bank notices read SCB Connect, K PLUS and Krungsri Simple: deposit accounts of those three banks only.
   const lineFits = v.kind === "deposit" && isNoticeSource(v.bankCode);
+  // TrueMoney Wallet: numbered by its phone, told of money by its webhook (set up on the account's card), not by LINE.
+  const wallet = isWalletBank(v.bankCode);
   const contactName = (mid: string) => line?.names[mid] ?? line?.contacts.find((c) => c.mid === mid)?.name ?? mid;
   const bindingText = (n: { mid: string } | null | undefined) => (n ? contactName(n.mid) : b.lineNotBound);
   const notify =
@@ -180,11 +186,13 @@ export function BankAccountForm({
         </select>
       </label>
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-xs text-ink-3">{b.accountNo}</span>
+        <span className="text-xs text-ink-3">{wallet ? b.walletNo : b.accountNo}</span>
         <input
           value={v.accountNo}
           onChange={(e) => setV({ ...v, accountNo: e.target.value.replace(/\D/g, "") })}
           inputMode="numeric"
+          maxLength={wallet ? 10 : undefined}
+          placeholder={wallet ? "0XXXXXXXXX" : undefined}
           className={`${box} tnum`}
         />
       </label>
@@ -262,7 +270,8 @@ export function BankAccountForm({
         ) : (
           <p className="text-xs text-ink-3 sm:col-span-2">{b.rulesNotReady}</p>
         ))}
-      {line?.ready && v.kind === "deposit" && (
+      {wallet && v.kind === "deposit" && <p className="rounded-control bg-panel px-3 py-2 text-xs text-ink-2 sm:col-span-2">{b.walletFormNote}</p>}
+      {line?.ready && v.kind === "deposit" && !wallet && (
         <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3 sm:col-span-2">
           <legend className="px-1 text-sm font-semibold">{b.lineTitle}</legend>
           <p className="text-xs text-ink-3">{b.lineHint}</p>
@@ -365,6 +374,114 @@ export function BankAutoSwitch({ id, label, on, blocked }: { id: number; label: 
         <span className="size-6 rounded-full bg-white shadow-card" />
       </button>
     </div>
+  );
+}
+
+/**
+ * A TrueMoney deposit account's webhook: the address staff paste into the TrueMoney app (`url`, managers only; null
+ * while it has none), the secret key the app then gives (typed here, kept sealed, never shown again), whether TrueMoney
+ * has reached the address, and a message whose signature did not fit the key (refused).
+ */
+export function WalletWebhook({
+  id,
+  label,
+  url,
+  siteMissing,
+  webhook,
+  lastMoney,
+  canManage,
+}: {
+  id: number;
+  label: string;
+  url: string | null;
+  siteMissing: boolean;
+  webhook: { secret: "none" | "ok" | "unreadable"; seenAt: number | null; badAt: number | null };
+  lastMoney: number | null;
+  canManage: boolean;
+}) {
+  const { t } = useI18n();
+  const b = t.admin.content.banks;
+  const k = t.admin.shell.confirm;
+  const ask = useConfirm();
+  const { pending, run } = useRun();
+  const [editing, setEditing] = useState(false);
+  const [secret, setSecret] = useState("");
+  return (
+    <section aria-label={b.webhookTitle} className="flex flex-col gap-2.5 rounded-control border border-line p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{b.webhookTitle}</p>
+        <Badge tone={webhook.seenAt !== null ? "success" : "neutral"}>
+          {webhook.seenAt !== null ? fmt(b.webhookSeen, { time: formatStamp(webhook.seenAt) }) : b.webhookNever}
+        </Badge>
+      </div>
+      <p className="text-xs text-ink-3">{lastMoney !== null ? fmt(b.webhookLast, { time: formatStamp(lastMoney) }) : b.webhookNoMoney}</p>
+      {webhook.badAt !== null && <p className="text-xs text-danger">{fmt(b.webhookBad, { time: formatStamp(webhook.badAt) })}</p>}
+      {canManage &&
+        (url ? (
+          <>
+            <CopyLink label={b.webhookUrl} value={url} />
+            {siteMissing && <p className="text-xs text-warning">{b.webhookNoSite}</p>}
+            <p className="text-xs text-ink-3">{b.webhookSteps}</p>
+          </>
+        ) : (
+          <p className="text-xs text-warning">{b.webhookNoToken}</p>
+        ))}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">{b.webhookSecret}</span>
+        <Badge tone={webhook.secret === "ok" ? "success" : webhook.secret === "unreadable" ? "danger" : "warning"}>{b.webhookSecretState[webhook.secret]}</Badge>
+        {canManage && (
+          <Button size="sm" variant="secondary" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+            {webhook.secret === "none" ? b.webhookSecretSet : b.webhookSecretChange}
+          </Button>
+        )}
+      </div>
+      {webhook.secret !== "ok" && <p className="text-xs text-ink-3">{b.webhookSecretHint}</p>}
+      {editing && (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const answer = await ask({ title: b.webhookSecretConfirm, details: [[k.account, label]], note: b.webhookSecretNote });
+            if (answer.ok)
+              run(
+                () => setWebhookSecretAction(id, secret),
+                () => {
+                  setSecret("");
+                  setEditing(false);
+                },
+              );
+          }}
+        >
+          <input
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value.trim())}
+            autoComplete="new-password"
+            spellCheck={false}
+            placeholder={b.webhookSecretPlaceholder}
+            aria-label={b.webhookSecret}
+            className={`${box} min-w-0 flex-1 font-mono text-sm`}
+          />
+          <Button type="submit" size="sm" loading={pending} disabled={secret.length < 8}>
+            {b.webhookSecretSave}
+          </Button>
+        </form>
+      )}
+      {canManage && (
+        <Button
+          size="sm"
+          variant="dangerGhost"
+          loading={pending}
+          className="self-start"
+          onClick={async () => {
+            const answer = await ask({ title: b.webhookRenewConfirm, tone: "danger", details: [[k.account, label]], note: b.webhookRenewNote, confirmLabel: b.webhookRenew });
+            if (answer.ok) run(() => renewWebhookTokenAction(id));
+          }}
+        >
+          {url ? b.webhookRenew : b.webhookMake}
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -517,8 +634,11 @@ export function BankOrderButtons({ id, index, count, label, canManage }: { id: n
   );
 }
 
-/** The account each member group is given now; null: that group cannot deposit by bank transfer now. */
-export type GroupRoute = { group: MemberGroup; account: string | null };
+/**
+ * The account each member group is given now; null: that group cannot deposit by bank transfer now. `wallet`: the
+ * TrueMoney account the group is given when it deposits by TrueMoney (null: none now), left out while the site has none.
+ */
+export type GroupRoute = { group: MemberGroup; account: string | null; wallet?: string | null };
 type Levels = { on: boolean; tiers: string[] };
 
 /**
@@ -537,6 +657,7 @@ export function DepositRouting({ routes, rules, levels, canManage }: { routes: G
             {b.routingTitle}
           </h3>
           <p className="mt-0.5 text-xs text-ink-3">{b.routingHint}</p>
+          {routes.some((r) => r.wallet !== undefined) && <p className="mt-0.5 text-xs text-ink-3">{b.routingWalletHint}</p>}
         </div>
         {canManage && (
           <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
@@ -551,7 +672,11 @@ export function DepositRouting({ routes, rules, levels, canManage }: { routes: G
               <span className="font-medium">{b.groupNames[r.group]}</span>
               <span className="ml-2 text-xs text-ink-3">{groupRuleText(r.group, rules, levels, b)}</span>
             </span>
-            {r.account ? <span className="tnum text-sm text-ink-2">{r.account}</span> : <span className="text-sm font-medium text-danger">{b.noAccount}</span>}
+            <span className="flex flex-col items-end gap-0.5">
+              {r.account ? <span className="tnum text-sm text-ink-2">{r.account}</span> : <span className="text-sm font-medium text-danger">{b.noAccount}</span>}
+              {r.wallet !== undefined &&
+                (r.wallet ? <span className="tnum text-xs text-ink-3">{r.wallet}</span> : <span className="text-xs text-warning">{b.noWallet}</span>)}
+            </span>
           </li>
         ))}
       </ul>

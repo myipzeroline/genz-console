@@ -1,5 +1,5 @@
 import "server-only";
-import { BANKS } from "@/domain/banks";
+import { BANKS, isWalletBank, isWalletNumber } from "@/domain/banks";
 import { applyMove, archiveBlocker, type BankAccountKind } from "@/domain/bank-accounts";
 import { bindingProblem } from "@/domain/bank-notices";
 import {
@@ -17,6 +17,7 @@ import {
   type RulesProblem,
 } from "@/domain/deposit-accounts";
 import { q, q1, run, tolerateMissingColumn, tx } from "@/server/db";
+import { isWebhookSecret, newWebhookToken, openWebhookSecret, sealWebhookSecret } from "@/server/payments/truemoney";
 import { audit, changes } from "./audit";
 import { getSetting, setSetting } from "./settings";
 
@@ -43,6 +44,12 @@ export interface BankAccount {
   autoCredit: boolean;
   /** deposit accounts: which members are given it, when, and up to how much a day (migration 32) */
   rules: AccountRules;
+  /**
+   * TrueMoney deposit accounts (migration 43; null for others, or before it): the random part of the webhook address
+   * (null until one is made), whether the secret key TrueMoney gave is kept and opens, when TrueMoney last reached the
+   * address, and when a message last came whose signature that key did not fit.
+   */
+  webhook: { token: string | null; secret: "none" | "ok" | "unreadable"; seenAt: number | null; badAt: number | null } | null;
 }
 
 type Row = {
@@ -64,7 +71,24 @@ type Row = {
   show_from?: number | null;
   show_until?: number | null;
   daily_cap?: number | string | null;
+  webhook_token?: string | null;
+  webhook_secret?: string | null;
+  webhook_seen_at?: number | null;
+  webhook_bad_at?: number | null;
 };
+
+const stamp = (v: number | null | undefined) => (v === null || v === undefined ? null : Number(v));
+
+/** A TrueMoney deposit account's webhook as staff see it: never the secret key itself. */
+const webhookOf = (r: Row): BankAccount["webhook"] =>
+  r.kind === "deposit" && isWalletBank(r.bank_code) && r.webhook_token !== undefined
+    ? {
+        token: r.webhook_token ?? null,
+        secret: !r.webhook_secret ? "none" : openWebhookSecret(Number(r.id), r.webhook_secret) ? "ok" : "unreadable",
+        seenAt: stamp(r.webhook_seen_at),
+        badAt: stamp(r.webhook_bad_at),
+      }
+    : null;
 
 const toAccount = (r: Row): BankAccount => ({
   id: Number(r.id),
@@ -80,6 +104,7 @@ const toAccount = (r: Row): BankAccount => ({
   notify: r.notify_source && r.notify_mid ? { source: r.notify_source, mid: r.notify_mid, since: r.notify_since == null ? null : Number(r.notify_since) } : null,
   autoCredit: Number(r.auto_credit ?? 1) === 1,
   rules: r.kind === "deposit" ? readAccountRules(r) : NO_RULES,
+  webhook: webhookOf(r),
 });
 
 export async function listBankAccounts({ kind, includeArchived = false }: { kind?: BankAccountKind; includeArchived?: boolean } = {}): Promise<BankAccount[]> {
@@ -129,7 +154,22 @@ export interface BankAccountInput {
   rules?: AccountRulesInput;
 }
 
-export type BankError = "notFound" | "invalid" | "duplicate" | "balance" | "open" | "amount" | "notifySource" | "notifyMid" | RulesProblem | "notReady";
+export type BankError =
+  | "notFound"
+  | "invalid"
+  | "duplicate"
+  | "balance"
+  | "open"
+  | "amount"
+  | "notifySource"
+  | "notifyMid"
+  | RulesProblem
+  | "notReady"
+  // TrueMoney: a wallet's number, its secret key, a master key to seal it with, an account that has no webhook
+  | "walletNo"
+  | "secret"
+  | "sealKey"
+  | "notWallet";
 
 type Clean = Omit<BankAccountInput, "rules"> & { rules?: AccountRules };
 
@@ -141,6 +181,8 @@ function clean(input: BankAccountInput): { ok: true; value: Clean } | { ok: fals
   const accountName = String(input?.accountName ?? "").trim();
   if (input?.kind !== "deposit" && input?.kind !== "withdraw") return { ok: false, error: "invalid" };
   if (!BANKS.some((b) => b.code === input.bankCode)) return { ok: false, error: "invalid" };
+  // A TrueMoney Wallet is numbered by its mobile number.
+  if (isWalletBank(input.bankCode) && !isWalletNumber(accountNo)) return { ok: false, error: "walletNo" };
   if (!/^\d{10,15}$/.test(accountNo) || accountName.length < 2 || accountName.length > 100) return { ok: false, error: "invalid" };
   const value: Clean = { kind: input.kind, bankCode: input.bankCode, accountNo, accountName, active: !!input.active, note: String(input.note ?? "").trim().slice(0, 255) };
   // Withdraw accounts are never given to members: whatever rules they had go.
@@ -259,8 +301,69 @@ export async function saveBankAccount(
     );
     return { ok: true as const, id };
   });
-  if (saved.ok) await saveBinding(saved.id, v, notify, actor, now);
+  if (saved.ok) {
+    await saveBinding(saved.id, v, notify, actor, now);
+    // A TrueMoney deposit account gets its webhook address at once (kept if it later becomes something else).
+    if (v.kind === "deposit" && isWalletBank(v.bankCode)) await ensureWebhookToken(saved.id);
+  }
   return saved;
+}
+
+/** Give the account a webhook token when it has none (migration 43; nothing before it). */
+async function ensureWebhookToken(id: number) {
+  await tolerateMissingColumn(() => run("UPDATE bank_accounts SET webhook_token = ? WHERE id = ? AND webhook_token IS NULL", newWebhookToken(), id), undefined);
+}
+
+/** A TrueMoney deposit account in use, locked, or why there is none. */
+async function walletAccount(id: number): Promise<{ ok: true; row: Row } | { ok: false; error: BankError }> {
+  const row = await q1<Row>("SELECT * FROM bank_accounts WHERE id = ? AND archived_at IS NULL FOR UPDATE", id);
+  if (!row) return { ok: false, error: "notFound" };
+  if (row.kind !== "deposit" || !isWalletBank(row.bank_code)) return { ok: false, error: "notWallet" };
+  if (row.webhook_token === undefined) return { ok: false, error: "notReady" };
+  return { ok: true, row };
+}
+
+/**
+ * Keep the secret key the TrueMoney app gave once the webhook address was saved there: from then on a transfer is
+ * believed (and credited by itself) only when its message carries that key's signature. Sealed; never shown again.
+ */
+export async function setWebhookSecret(id: number, secret: string, actor: { id: number; ip: string | null }, now = Date.now()): Promise<{ ok: true } | { ok: false; error: BankError }> {
+  const plain = String(secret ?? "").trim();
+  if (!isWebhookSecret(plain)) return { ok: false, error: "secret" };
+  return tx(async () => {
+    const found = await walletAccount(id);
+    if (!found.ok) return found;
+    let sealed: string;
+    try {
+      sealed = sealWebhookSecret(id, plain);
+    } catch {
+      return { ok: false as const, error: "sealKey" as const };
+    }
+    // A new key: an old signature warning no longer says anything about it.
+    await run("UPDATE bank_accounts SET webhook_secret = ?, webhook_bad_at = NULL, updated_at = ? WHERE id = ?", sealed, now, id);
+    await audit(actor.id, "bank.webhook_secret", `bank:${id}`, { account: `${found.row.bank_code} ${found.row.account_no}`, replaced: !!found.row.webhook_secret }, now, actor.ip);
+    return { ok: true as const };
+  });
+}
+
+/**
+ * A new webhook address for the account (the old one stops working at once): for an address that got out. Staff paste
+ * the new one into the TrueMoney app, which then gives a new secret key: the old key goes with the old address, so until
+ * the new one is saved, money in waits for staff (unsigned) rather than being refused for the old key's sake.
+ */
+export async function renewWebhookToken(id: number, actor: { id: number; ip: string | null }, now = Date.now()): Promise<{ ok: true } | { ok: false; error: BankError }> {
+  return tx(async () => {
+    const found = await walletAccount(id);
+    if (!found.ok) return found;
+    await run(
+      "UPDATE bank_accounts SET webhook_token = ?, webhook_secret = NULL, webhook_seen_at = NULL, webhook_bad_at = NULL, updated_at = ? WHERE id = ?",
+      newWebhookToken(),
+      now,
+      id,
+    );
+    await audit(actor.id, "bank.webhook_token", `bank:${id}`, { account: `${found.row.bank_code} ${found.row.account_no}` }, now, actor.ip);
+    return { ok: true as const };
+  });
 }
 
 async function writeRules(id: number, rules: AccountRules) {

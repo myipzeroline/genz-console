@@ -14,6 +14,7 @@ import { sealAudit, verifyAudit } from "./audit";
 import { processPaymentEvents, reconcileGatewayDeposits } from "./payments";
 import { processPayoutEvents, reconcilePayouts } from "./payouts";
 import { matchBankNotices, readBankMessages, releaseHeldAmounts } from "./bank-notices";
+import { matchWalletNotices } from "./wallet-notices";
 import { sendTelegramTick } from "./telegram";
 import { pushWaiting, sendBroadcastTick, sendPushTick } from "./push";
 import { reconcileMoves } from "./transfer-games";
@@ -21,7 +22,7 @@ import { syncTransferStats, transferAlerts, TRANSFER_SYNC_EVERY } from "./transf
 
 /**
  * Background work: expire deposits, credit deposits paid through a payment gateway or matched from the banks'
- * LINE notifications (and tell the staff's Telegram), copy AMB SuperAPI's game catalog (daily), settle
+ * LINE notifications or TrueMoney's webhook (and tell the staff's Telegram), copy AMB SuperAPI's game catalog (daily), settle
  * Pussy888 and 918Kiss credit moves and read their reports, sum the games' transactions into daily figures, pay referral commission and weekly cashback, seal the audit log, and clean
  * up old rows. Every app instance runs the timer, but MariaDB named locks let only one of them do each kind of
  * work at a time. The lock names are server-wide (not per database): they start with genz-console so a site
@@ -176,7 +177,7 @@ export async function pushWatch(now = Date.now()) {
   if (await pushWaiting(now)) void pushTick(now).catch((error) => console.error("[scheduler] push", error));
 }
 
-/** Bank notifications from LINE: read the new messages, then match notices to deposits (crediting them). */
+/** Bank notifications from LINE: read the new messages, then match notices to deposits (crediting them); TrueMoney's webhook notices too. */
 export async function bankTick(now = Date.now(), freshOnly = false) {
   if (state.banking) return;
   state.banking = true;
@@ -184,6 +185,7 @@ export async function bankTick(now = Date.now(), freshOnly = false) {
     await withLock(BANK_LOCK, async () => {
       await job("bank messages", () => tolerateMissingTable(() => tolerateMissingColumn(() => readBankMessages(now, freshOnly), 0), 0));
       await job("bank matching", () => tolerateMissingTable(() => tolerateMissingColumn(() => matchBankNotices(now), 0), 0));
+      await job("truemoney matching", () => tolerateMissingTable(() => tolerateMissingColumn(() => matchWalletNotices(now), 0), 0));
     });
   } finally {
     state.banking = false;

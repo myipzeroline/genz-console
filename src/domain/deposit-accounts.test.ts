@@ -11,6 +11,7 @@ import {
   NO_RULES,
   parseAccountRules,
   parseDepositRules,
+  isWalletAccount,
   pickAccount,
   readAccountRules,
   readClock,
@@ -201,5 +202,13 @@ describe("which account a member is given", () => {
     expect(Object.fromEntries(Object.entries(byGroup).map(([g, a]) => [g, a?.id ?? null]))).toEqual({ new: 1, vip: 2, regular: 2, general: null });
     expect(groupsMatter(list)).toBe(true);
     expect(groupsMatter([account(1), account(2, { groups: ["vip"] }, false)])).toBe(false);
+  });
+
+  test("TrueMoney Wallet accounts are a channel of their own, never given for a bank transfer", () => {
+    expect(isWalletAccount({ bankCode: "truemoney" })).toBe(true);
+    expect(isWalletAccount({ bankCode: "kbank" })).toBe(false);
+    const list = [{ ...account(1), bankCode: "truemoney" }, { ...account(2), bankCode: "scb" }];
+    expect(pickAccount(list.filter((a) => !isWalletAccount(a)), "new", now, rules, nothingUsed)?.id).toBe(2);
+    expect(pickAccount(list.filter(isWalletAccount), "new", now, rules, nothingUsed)?.id).toBe(1);
   });
 });

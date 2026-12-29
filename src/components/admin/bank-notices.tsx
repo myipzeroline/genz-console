@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, XCircle } from "lucide-react";
+import { Link2, Wallet, XCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { useConfirm } from "@/components/admin/confirm";
 import { useRun } from "@/components/admin/forms";
@@ -10,7 +10,7 @@ import { money } from "@/domain/confirm";
 import { shortId } from "@/domain/reference";
 import { useI18n } from "@/i18n/client";
 import { fmt, formatStamp } from "@/i18n/format";
-import { dismissBankNoticeAction, linkBankNoticeAction } from "@/server/actions/admin";
+import { creditWalletNoticeAction, dismissBankNoticeAction, linkBankNoticeAction } from "@/server/actions/admin";
 
 type Candidate = { id: number; ref: string; amount: number; status: string; createdAt: number; phone: string; suggested: boolean };
 
@@ -145,6 +145,143 @@ export function BankNoticeActions({ notice, candidates }: { notice: { id: number
             className="self-start"
           >
             {mode === "link" ? p.link : p.dismiss}
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** The member who signed up with the number TrueMoney money came from (phone as the viewer may see it). */
+type Owner = { id: number; name: string; phone: string; active: boolean };
+
+/**
+ * Money into a TrueMoney account waiting for review: credit it to the member it belongs to (the one who signed up with
+ * the sender's number, offered first, or another typed by phone number or username) once it is checked in the TrueMoney
+ * app, or close it without a deposit. A reason is required for both; it goes to the audit log and to Telegram.
+ */
+export function WalletNoticeActions({ notice, owner }: { notice: { id: number; amount: number }; owner: Owner | null }) {
+  const { t } = useI18n();
+  const p = t.admin.content.bankNotices;
+  const ask = useConfirm();
+  const { pending, run } = useRun();
+  const [mode, setMode] = useState<"none" | "credit" | "dismiss">("none");
+  const [pick, setPick] = useState<"owner" | "other">(owner ? "owner" : "other");
+  const [who, setWho] = useState("");
+  const [reason, setReason] = useState("");
+  const name = useId();
+  const toOwner = pick === "owner" && owner !== null;
+  const memberText = toOwner ? `${owner.name} ${owner.phone}`.trim() : who.trim();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant={mode === "credit" ? "primary" : "secondary"} onClick={() => setMode(mode === "credit" ? "none" : "credit")} aria-expanded={mode === "credit"}>
+          <Wallet className="size-4" aria-hidden="true" />
+          {p.walletCredit}
+        </Button>
+        <Button size="sm" variant="dangerGhost" onClick={() => setMode(mode === "dismiss" ? "none" : "dismiss")} aria-expanded={mode === "dismiss"}>
+          <XCircle className="size-4" aria-hidden="true" />
+          {p.dismiss}
+        </Button>
+      </div>
+
+      {mode !== "none" && (
+        <form
+          className="flex flex-col gap-2.5 rounded-control border border-line bg-panel p-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const why = reason.trim();
+            if (mode === "credit") {
+              if (!memberText) return;
+              const answer = await ask({
+                title: p.confirmWalletCredit,
+                tone: "danger",
+                details: [
+                  [p.amount, money(notice.amount)],
+                  [p.walletMember, memberText],
+                  [p.reason, why || "-"],
+                ],
+                note: p.confirmWalletCreditNote,
+                confirmLabel: p.walletCredit,
+              });
+              if (answer.ok)
+                run(
+                  () => creditWalletNoticeAction(notice.id, toOwner ? { userId: owner.id } : { who: who.trim() }, why),
+                  () => setMode("none"),
+                );
+              return;
+            }
+            const answer = await ask({
+              title: p.confirmDismiss,
+              tone: "danger",
+              details: [
+                [p.amount, money(notice.amount)],
+                [p.reason, why || "-"],
+              ],
+              confirmLabel: p.dismiss,
+            });
+            if (answer.ok)
+              run(
+                () => dismissBankNoticeAction(notice.id, why),
+                () => setMode("none"),
+              );
+          }}
+        >
+          {mode === "credit" && (
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1 text-xs font-semibold text-ink-2">{p.walletMember}</legend>
+              {owner ? (
+                <label
+                  className={`flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-control border bg-surface px-3 py-2 text-sm ${toOwner ? "border-brand" : "border-line"}`}
+                >
+                  <input type="radio" name={name} checked={toOwner} onChange={() => setPick("owner")} className="size-4 accent-[var(--color-brand)]" />
+                  <span className="font-medium">{owner.name || "-"}</span>
+                  <span className="tnum text-ink-2">{owner.phone}</span>
+                  <Badge tone="gold">{p.walletOwner}</Badge>
+                  {!owner.active && <Badge tone="danger">{p.walletOwnerOff}</Badge>}
+                </label>
+              ) : (
+                <p className="text-sm text-ink-3">{p.walletNoOwner}</p>
+              )}
+              <label
+                className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border bg-surface px-3 py-2 text-sm ${!toOwner ? "border-brand" : "border-line"}`}
+              >
+                {owner && <input type="radio" name={name} checked={!toOwner} onChange={() => setPick("other")} className="size-4 accent-[var(--color-brand)]" />}
+                <span>{p.walletOther}</span>
+                <input
+                  value={who}
+                  onChange={(e) => {
+                    setWho(e.target.value.slice(0, 40));
+                    setPick("other");
+                  }}
+                  placeholder={p.walletWho}
+                  aria-label={p.walletWho}
+                  className={`${box} tnum min-w-0 flex-1`}
+                />
+              </label>
+            </fieldset>
+          )}
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-ink-2">{p.reason}</span>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value.slice(0, 200))}
+              required
+              minLength={3}
+              placeholder={mode === "credit" ? p.walletCreditPlaceholder : p.dismissPlaceholder}
+              className={box}
+            />
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            variant={mode === "credit" ? "primary" : "danger"}
+            loading={pending}
+            disabled={reason.trim().length < 3 || (mode === "credit" && !memberText)}
+            className="self-start"
+          >
+            {mode === "credit" ? p.walletCredit : p.dismiss}
           </Button>
         </form>
       )}

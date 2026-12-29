@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { AddBankAccount, BankAccountTools, BankAutoSwitch, BankOrderButtons, DepositRouting } from "@/components/admin/bank-accounts";
+import { AddBankAccount, BankAccountTools, BankAutoSwitch, BankOrderButtons, DepositRouting, WalletWebhook } from "@/components/admin/bank-accounts";
 import { BankLogo } from "@/components/admin/bank-logo";
 import { bahtText, groupsText, hoursText } from "@/components/admin/bank-rules-text";
 import { Badge, Card, Money, PageHeader, SectionTitle, Skeleton } from "@/components/ui/primitives";
@@ -8,7 +8,8 @@ import { fmt, formatStamp } from "@/i18n/format";
 import { bankName, bankShort } from "@/i18n/labels";
 import { getI18n, titled } from "@/i18n/rsc";
 import { isNoticeSource } from "@/domain/bank-notices";
-import { accountByGroup, capApplies, MEMBER_GROUPS, skipReason } from "@/domain/deposit-accounts";
+import { isWalletBank } from "@/domain/banks";
+import { accountByGroup, capApplies, isWalletAccount, MEMBER_GROUPS, skipReason } from "@/domain/deposit-accounts";
 import { getBanksPage } from "@/server/data/admin";
 
 export const generateMetadata = () => titled((t) => t.admin.content.banks.title);
@@ -36,15 +37,28 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
   const dep = data.deposits;
   const used = (id: number) => dep.used[id] ?? 0;
   const inUse = groups[0].accounts.filter((a) => a.archivedAt === null);
-  const byGroup = accountByGroup(inUse, dep.now, dep.rules, used);
-  const routes = MEMBER_GROUPS.map((group) => ({ group, account: byGroup[group] ? label(byGroup[group]!) : null }));
+  // TrueMoney accounts are given on the member's own choice to deposit by TrueMoney, apart from the bank accounts a
+  // bank transfer is given (the member site's deposit-accounts rules), each in staff's order by the same rules.
+  // A wallet is offered once its secret key is kept (as the member site checks it): until then money sent to it is
+  // believed by no one.
+  const banks = inUse.filter((a) => !isWalletAccount(a));
+  const wallets = inUse.filter((a) => isWalletAccount(a) && a.webhook?.secret === "ok");
+  const byGroup = accountByGroup(banks, dep.now, dep.rules, used);
+  const byWallet = accountByGroup(wallets, dep.now, dep.rules, used);
+  const routes = MEMBER_GROUPS.map((group) => ({
+    group,
+    account: byGroup[group] ? label(byGroup[group]!) : null,
+    ...(wallets.length > 0 ? { wallet: byWallet[group] ? label(byWallet[group]!) : null } : {}),
+  }));
   /** The status of a deposit account now: off, outside its hours, at its cap, given to some groups, or waiting. */
   const status = (a: (typeof inUse)[number]) => {
     const skip = skipReason(a, null, dep.now, dep.rules, used(a.id));
     if (skip === "off") return null;
     if (skip === "hours") return <Badge tone="warning">{b.statusHours}</Badge>;
     if (skip === "full") return <Badge tone="danger">{b.statusFull}</Badge>;
-    const forGroups = MEMBER_GROUPS.filter((g) => byGroup[g]?.id === a.id);
+    if (isWalletAccount(a) && a.webhook?.secret !== "ok") return <Badge tone="warning">{b.statusNoSecret}</Badge>;
+    const given = isWalletAccount(a) ? byWallet : byGroup;
+    const forGroups = MEMBER_GROUPS.filter((g) => given[g]?.id === a.id);
     return forGroups.length > 0 ? (
       <Badge tone="success">
         {b.statusShowing} · {forGroups.length === MEMBER_GROUPS.length ? b.everyone : forGroups.map((g) => b.groupNames[g]).join(", ")}
@@ -145,14 +159,34 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
                         )}
                       </div>
                     )}
-                    {a.kind === "deposit" && a.archivedAt === null && data.line.ready && data.can.manage && (
-                      <BankAutoSwitch
+                    {a.kind === "deposit" && a.archivedAt === null && a.webhook && (
+                      <WalletWebhook
                         id={a.id}
                         label={label(a)}
-                        on={!!a.notify && a.autoCredit}
-                        blocked={a.notify ? undefined : isNoticeSource(a.bankCode) ? b.autoNeedsLine : b.lineUnsupported}
+                        url={data.webhook.urls[a.id] ?? null}
+                        siteMissing={data.webhook.siteMissing}
+                        webhook={{ secret: a.webhook.secret, seenAt: a.webhook.seenAt, badAt: a.webhook.badAt }}
+                        lastMoney={data.line.lastNotice[a.id] ?? null}
+                        canManage={data.can.manage}
                       />
                     )}
+                    {a.kind === "deposit" &&
+                      a.archivedAt === null &&
+                      data.can.manage &&
+                      (a.webhook ? (
+                        // TrueMoney: credited from its webhook, so the switch works as soon as the account has one.
+                        <BankAutoSwitch id={a.id} label={label(a)} on={a.autoCredit} />
+                      ) : (
+                        data.line.ready &&
+                        !isWalletBank(a.bankCode) && (
+                          <BankAutoSwitch
+                            id={a.id}
+                            label={label(a)}
+                            on={!!a.notify && a.autoCredit}
+                            blocked={a.notify ? undefined : isNoticeSource(a.bankCode) ? b.autoNeedsLine : b.lineUnsupported}
+                          />
+                        )
+                      ))}
                     {a.balance < 0 && <p className="text-xs text-danger">{b.negative}</p>}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <Link

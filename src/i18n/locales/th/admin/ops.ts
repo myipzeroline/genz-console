@@ -81,6 +81,8 @@ export const ops = {
         bank: "โอน · สลิป",
         staff: "พนักงานเติม",
         notice: "แจ้งเตือน LINE",
+        wallet: "TrueMoney",
+        walletNotice: "Webhook TrueMoney",
       },
       unmatched: "ยังไม่ผูกรายการฝาก",
       requested: "ขอ",

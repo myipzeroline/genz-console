@@ -81,6 +81,8 @@ type DepositRow = {
   u_account: string | null;
   u_bank_name: string | null;
   n_id: number | null;
+  /** where the money in came from: a bank's LINE account (its bank code) or TrueMoney's webhook ("truemoney") */
+  n_source: string | null;
   n_amount: number | null;
   n_at: number | null;
   from_name: string | null;
@@ -151,7 +153,7 @@ export async function getDepositsPage(params: Params) {
              d.gateway_txn_id, d.gateway_status, g.name AS g_name, g.mode AS g_mode, g.provider AS g_provider, g.logo AS g_logo,
              a.bank_code AS a_bank, a.account_no AS a_no, a.account_name AS a_name, COALESCE(e.username, e.name) AS reviewer,
              u.name, u.phone, u.bank_code AS u_bank, u.bank_account AS u_account, u.bank_name AS u_bank_name,
-             n.id AS n_id, n.amount AS n_amount, n.received_at AS n_at, n.from_name, n.from_account, n.from_bank
+             n.id AS n_id, n.source AS n_source, n.amount AS n_amount, n.received_at AS n_at, n.from_name, n.from_account, n.from_bank
            FROM deposits d JOIN users u ON u.id = d.user_id
            LEFT JOIN bank_notices n ON n.deposit_id = d.id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
            LEFT JOIN bank_accounts a ON a.id = d.bank_account_id LEFT JOIN employees e ON e.id = d.reviewed_by
@@ -178,7 +180,19 @@ export async function getDepositsPage(params: Params) {
   );
 
   // Money in waiting for review: the deposits of its account near its time it could belong to (as the matching does).
-  const waiting = notices.filter((n) => n.status === "review" && n.amount !== null && n.bank_account_id !== null);
+  // TrueMoney's is no deposit's: the member who signed up with the number it came from is offered instead.
+  const review = notices.filter((n) => n.status === "review" && n.amount !== null && n.bank_account_id !== null);
+  const waiting = review.filter((n) => n.source !== "truemoney");
+  const senders = [...new Set(review.flatMap((n) => (n.source === "truemoney" && n.from_account ? [n.from_account] : [])))];
+  const owners = new Map(
+    (senders.length
+      ? await q<{ id: number; phone: string; name: string; status: string }>(
+          "SELECT id, phone, name, status FROM users WHERE phone IN (?) AND role = 'member' AND is_simulated = 0",
+          senders,
+        )
+      : []
+    ).map((u) => [u.phone, u] as const),
+  );
   const lists = await Promise.all(
     waiting.map((n) =>
       q<Candidate>(
@@ -225,7 +239,15 @@ export async function getDepositsPage(params: Params) {
       status: d.status,
       /** how the money came in: a QR payment, matched from the bank's LINE message, checked by staff, or credited by staff by hand */
       // A deposit staff credited by hand from the member page (not a QR deposit of the member's) says so.
-      channel: gateway ? ("qr" as const) : d.n_id !== null ? ("line" as const) : staffNotes.has(Number(d.id)) ? ("staff" as const) : ("bank" as const),
+      channel: gateway
+        ? ("qr" as const)
+        : d.n_id !== null
+          ? d.n_source === "truemoney"
+            ? ("wallet" as const)
+            : ("line" as const)
+          : staffNotes.has(Number(d.id))
+            ? ("staff" as const)
+            : ("bank" as const),
       amount: Number(d.amount),
       bonus: Number(d.bonus ?? 0),
       promo: d.promotion_id !== null,
@@ -233,7 +255,11 @@ export async function getDepositsPage(params: Params) {
       held: d.held_at === null ? null : d.released_at === null ? ("waiting" as const) : ("released" as const),
       /** what came in, when the bank reported it */
       received: d.n_amount === null ? null : Number(d.n_amount),
-      payer: d.from_name || d.from_account ? { name: d.from_name, account: d.from_account, bank: d.from_bank } : null,
+      // TrueMoney names the sender by their phone: shown as phones are, to staff allowed to see them.
+      payer:
+        d.from_name || d.from_account
+          ? { name: d.from_name, account: d.n_source === "truemoney" ? view.phone(d.from_account) : d.from_account, bank: d.from_bank }
+          : null,
       // The member's own account, by its last digits (the full number is on their page, for staff who may see it).
       memberBank: { code: d.u_bank, account: d.u_account ? `··${d.u_account.replace(/\D/g, "").slice(-4)}` : null, name: d.u_bank_name },
       to: gateway
@@ -267,7 +293,10 @@ export async function getDepositsPage(params: Params) {
       id: Number(n.id),
       status: n.status,
       amount: n.amount === null ? null : Number(n.amount),
-      payer: n.from_name || n.from_account ? { name: n.from_name, account: n.from_account, bank: n.from_bank } : null,
+      payer:
+        n.from_name || n.from_account
+          ? { name: n.from_name, account: n.source === "truemoney" ? view.phone(n.from_account) : n.from_account, bank: n.from_bank }
+          : null,
       to: n.bank_code
         ? { kind: "bank" as const, bankCode: n.bank_code, last4: (n.account_no ?? n.account_hint ?? "").slice(-4), name: n.account_name ?? "" }
         : null,
@@ -286,6 +315,11 @@ export async function getDepositsPage(params: Params) {
         phone: view.phone(c.phone) ?? "",
         suggested: Number(c.id) === pick,
       })),
+      /** TrueMoney: the member who signed up with the sender's number, offered to credit it to */
+      owner: (() => {
+        const u = n.source === "truemoney" && n.from_account ? owners.get(n.from_account) : undefined;
+        return u ? { id: Number(u.id), name: u.name, phone: view.phone(u.phone) ?? "", active: u.status === "active" } : null;
+      })(),
     };
   };
   const rows: (ReturnType<typeof toDeposit> | ReturnType<typeof toNotice>)[] = [];

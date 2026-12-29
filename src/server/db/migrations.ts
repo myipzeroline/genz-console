@@ -1107,6 +1107,22 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE deposits ADD UNIQUE KEY IF NOT EXISTS deposits_topup_tx (topup_tx)",
     ],
   },
+  {
+    // TrueMoney Wallet deposit accounts (server/payments/truemoney.ts): the random part of the webhook address staff paste
+    // into the TrueMoney app (/api/truemoney/<token> on the member site, which keeps each transfer as a bank notice,
+    // source 'truemoney'), the secret key the app gives back (sealed), and when the address was last reached and last
+    // sent a message whose signature did not fit that key (shown on the bank accounts page). The member site reads and
+    // writes them too, and tolerates their absence.
+    version: 43,
+    name: "TrueMoney Wallet webhook",
+    statements: [
+      "ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS webhook_token VARCHAR(64) NULL",
+      "ALTER TABLE bank_accounts ADD UNIQUE KEY IF NOT EXISTS bank_accounts_webhook (webhook_token)",
+      "ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS webhook_secret TEXT NULL",
+      "ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS webhook_seen_at BIGINT NULL",
+      "ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS webhook_bad_at BIGINT NULL",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

@@ -30,7 +30,7 @@ export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Loca
   const c = d.channels!;
   const w = d.withdrawals!;
   const line = d.line;
-  const deposits = c.qr.sum + c.line.sum + c.staff.sum;
+  const deposits = c.qr.sum + c.line.sum + c.wallet.sum + c.staff.sum;
   const outs = w.paid.n + w.waiting.n + w.rejected.n;
   const yes = line ? { n: line.auto.n + line.staff.n, sum: line.auto.sum + line.staff.sum } : null;
   const no = line ? { n: line.review.n + line.closed.n, sum: line.review.sum + line.closed.sum } : null;
@@ -41,19 +41,25 @@ export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Loca
         title={fl.channels}
         en={en("Deposits")}
         aside={fl.channelsAside}
-        footer={deposits > 0 ? <span className="tnum">{fmt(fl.channelsTotal, { amount: baht(deposits), n: formatNumber(c.qr.n + c.line.n + c.staff.n) })}</span> : undefined}
+        footer={
+          deposits > 0 ? <span className="tnum">{fmt(fl.channelsTotal, { amount: baht(deposits), n: formatNumber(c.qr.n + c.line.n + c.wallet.n + c.staff.n) })}</span> : undefined
+        }
       >
         {deposits === 0 ? (
           <CardEmpty title={fl.channelsNone} />
         ) : (
           <>
-            <Headline value={shareLabel(c.qr.sum + c.line.sum, deposits)} caption={fl.channelsHeadline} />
+            <Headline value={shareLabel(c.qr.sum + c.line.sum + c.wallet.sum, deposits)} caption={fl.channelsHeadline} />
             <Outcomes
               label={fl.byAmount}
               columns={1}
               parts={[
                 { key: "qr", label: fl.qr, color: "viz-1", value: c.qr.sum, figure: baht(c.qr.sum), sub: items(c.qr.n) },
                 { key: "line", label: fl.line, color: "viz-3", value: c.line.sum, figure: baht(c.line.sum), sub: items(c.line.n) },
+                // Shown once the site has taken money by TrueMoney in the range.
+                ...(c.wallet.n > 0
+                  ? [{ key: "wallet", label: fl.wallet, color: "viz-2" as const, value: c.wallet.sum, figure: baht(c.wallet.sum), sub: items(c.wallet.n) }]
+                  : []),
                 { key: "staff", label: fl.staff, color: "viz-4", value: c.staff.sum, figure: baht(c.staff.sum), sub: items(c.staff.n) },
               ]}
             />

@@ -126,12 +126,15 @@ const add = (p: Part, n: number | string, s: number | string | null) => {
 
 /** Deposits credited in the range by how they came in (the same deposits the dashboard totals count). */
 export async function depositChannels(range: DateRange) {
-  const out = { qr: part(), line: part(), staff: part() };
+  // wallet: credited by itself from TrueMoney's webhook (into a TrueMoney Wallet account, nobody reviewing it).
+  const out = { qr: part(), line: part(), wallet: part(), staff: part() };
   type Row = { c: string; n: number; s: number | null };
   const rows = await tolerateMissingColumn(
     () =>
       q<Row>(
-        `SELECT CASE WHEN method = 'gateway' THEN 'qr' WHEN notice_id IS NOT NULL AND reviewed_by IS NULL THEN 'line' ELSE 'staff' END AS c,
+        `SELECT CASE WHEN method = 'gateway' THEN 'qr'
+             WHEN reviewed_by IS NULL AND bank_account_id IN (SELECT id FROM bank_accounts WHERE bank_code = 'truemoney') THEN 'wallet'
+             WHEN notice_id IS NOT NULL AND reviewed_by IS NULL THEN 'line' ELSE 'staff' END AS c,
            COUNT(*) AS n, SUM(amount) AS s
          FROM deposits WHERE status = 'approved' AND reviewed_at >= ? AND reviewed_at < ? GROUP BY c`,
         range.startMs,
@@ -240,7 +243,7 @@ export async function gatewayPayouts(range: DateRange, gatewayId?: number) {
   return out;
 }
 
-/** Money the banks reported through LINE in the range, by how it was matched. null before any account was bound. */
+/** Money the banks reported through LINE in the range, by how it was matched (TrueMoney's webhook apart). null before any account was bound. */
 export async function lineMatches(range: DateRange) {
   const bound = await tolerateMissingColumn(
     async () => Number((await q<{ n: number }>("SELECT COUNT(*) AS n FROM bank_accounts WHERE notify_mid IS NOT NULL AND archived_at IS NULL"))[0]?.n ?? 0),
@@ -250,7 +253,7 @@ export async function lineMatches(range: DateRange) {
     () =>
       q<{ status: string; by: string | null; n: number; s: number | null }>(
         `SELECT status, matched_by AS \`by\`, COUNT(*) AS n, SUM(amount) AS s FROM bank_notices
-         WHERE kind = 'incoming' AND received_at >= ? AND received_at < ? GROUP BY status, matched_by`,
+         WHERE kind = 'incoming' AND source <> 'truemoney' AND received_at >= ? AND received_at < ? GROUP BY status, matched_by`,
         range.startMs,
         range.endMs,
       ),

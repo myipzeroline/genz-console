@@ -208,7 +208,13 @@ export type ReviewReason =
   | "before_deposit"
   | "ambiguous"
   | "sender_mismatch"
-  | "auto_off";
+  | "auto_off"
+  // TrueMoney Wallet (domain/wallet-notices.ts)
+  | "unsigned"
+  | "wallet_type"
+  | "unknown_phone"
+  | "member_off"
+  | "blocked";
 
 /** A deposit of the notice's account, near its amount and time. */
 export type DepositCandidate = {

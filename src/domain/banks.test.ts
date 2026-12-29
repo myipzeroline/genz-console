@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { BANKS, DEFAULT_BANK_LIST, bankList, memberBanks, moveInBankList, setBankOn } from "./banks";
+import { BANKS, DEFAULT_BANK_LIST, bankList, isWalletBank, isWalletNumber, memberBanks, moveInBankList, setBankOn } from "./banks";
 
 const EARLIER = ["kbank", "scb", "bbl", "ktb", "bay", "ttb", "gsb", "baac", "kkp", "cimb", "uob", "lhb", "ghb"];
 
 describe("bank list", () => {
   test("knows every bank that has a logo; the 13 earlier ones are on by default", () => {
-    expect(BANKS.map((b) => b.code)).toEqual([...EARLIER, "icbc", "tisco", "ibank", "tcrb", "citi", "hsbc"]);
+    expect(BANKS.map((b) => b.code)).toEqual([...EARLIER, "icbc", "tisco", "ibank", "tcrb", "citi", "hsbc", "truemoney"]);
     expect(memberBanks(DEFAULT_BANK_LIST)).toEqual(EARLIER);
   });
 
@@ -40,5 +40,15 @@ describe("bank list", () => {
     expect(setBankOn(DEFAULT_BANK_LIST, "kbank", false)).toEqual(EARLIER.slice(1));
     expect(setBankOn(DEFAULT_BANK_LIST, "kbank", true)).toEqual(EARLIER);
     expect(setBankOn(DEFAULT_BANK_LIST, "nope", true)).toBeNull();
+  });
+
+  test("TrueMoney Wallet is a wallet, numbered by its ten-digit mobile number", () => {
+    expect(isWalletBank("truemoney")).toBe(true);
+    expect(isWalletBank("scb")).toBe(false);
+    expect(isWalletBank(null)).toBe(false);
+    expect(isWalletNumber("0928966548")).toBe(true);
+    expect(isWalletNumber("928966548")).toBe(false);
+    expect(isWalletNumber("66928966548")).toBe(false);
+    expect(isWalletNumber("1234567890")).toBe(false);
   });
 });

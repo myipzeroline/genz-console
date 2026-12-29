@@ -125,6 +125,7 @@ export const manual: Manual = {
             "The “To check” tab has the deposits waiting to be checked and the money in from LINE not tied to a deposit yet; the “Not paid yet” tab has the deposits members haven't paid yet. Both show everything, whenever it came. The page opens on “To check” while anything waits there, else on “Not paid yet” while a deposit waits to be paid. The number on the “Deposits” menu is the two tabs together: what is checked, matched, closed, credited or expired no longer counts, and it updates by itself every 15 seconds.",
             "A deposit to check: press “View slip”, then open the banking app and check the money really arrived in the account shown and matches to the satang. If it does, press “Approve”; if you can't find the money or the amount is different, press “Reject” with a reason (the member sees it).",
             "Money in without a deposit: check the amount, the payer and the account it came into. If it is a member's deposit, press “Match to a deposit” and choose it (the one the system thinks it is carries “Most likely”). If it isn't a deposit, or it was sent back, press “Close” with a reason.",
+            "TrueMoney money waiting to be checked (channel “TrueMoney webhook”): read why under its status, check in the TrueMoney app that the money really came in, then press “Credit a member” and choose the owner of the sender's number the system offers, or enter the phone number or username of the member the money belongs to. A deposit of what really came in is made and credited at once. If it isn't a deposit, press “Close” with a reason.",
             "Search by deposit number, member name or phone, payer name or amount. A deposit number (pasted whole, with or without hyphens) is found in any period; anything else within the period chosen.",
             "Choose the period, the tab and how many rows “Per page” at the top. Press a number or the eye button to see the full record.",
           ],
@@ -433,6 +434,27 @@ export const manual: Manual = {
           ],
         },
         {
+          id: "truemoney",
+          href: "/banks",
+          title: "Deposits by TrueMoney Wallet",
+          what: "Members send money from the TrueMoney Wallet on the number they signed up with into the site's wallet: no deposit to make and no slip. TrueMoney reports the money through its webhook and the member who owns the sender's number is credited within seconds (no promotion). Members see “TrueMoney Wallet” on the deposit screen once the wallet is fully set up.",
+          steps: [
+            "Press “Add bank account”, choose a deposit account, the bank “TrueMoney Wallet”, enter the wallet's 10-digit number as the account number and the account name as the app shows it, then save.",
+            "On that wallet's card, in “Automatic money in from TrueMoney (webhook)”: press “Copy” beside the URL and paste it into the webhook setting of this wallet's TrueMoney app (only staff who manage bank accounts see the URL).",
+            "The TrueMoney app shows a secret key once the URL is saved: press “Enter secret key”, paste it and save. From then on only messages signed with that key are believed, and the wallet is offered to members.",
+            "Send a test from the wallet on a member's signed-up number: the badge at the top of the box shows when TrueMoney last reached it, and that member is credited by themselves.",
+            "Money that can't be credited by itself (the sender's number matches no member, not a wallet-to-wallet transfer such as PromptPay, the member's account switched off or blocked, no secret key yet, or automatic credit off) waits on Deposits in the “To check” tab and goes to Telegram.",
+            "The “Automatic credit” switch under the wallet: turn it off when staff should check every transfer before crediting it.",
+            "If the URL got out, press “Make a new URL”, enter the new URL in the TrueMoney app and then the new secret key the app gives (the old URL stops working at once).",
+          ],
+          careful: [
+            "Never share the URL or the secret key: whoever has the key can fake money in, which is why the key is never shown again once saved.",
+            "If the box says in red that a message's signature didn't fit the secret key, that money was refused: check the key in the back office matches the one in the TrueMoney app (it may have been renewed there) and enter it again. Check money that came meanwhile in the app and credit it by hand on the member's page.",
+            "Credit follows the sender's number only: members must send from the wallet on the number they signed up with. Money from another number has to be checked in the app and credited with “Credit a member”.",
+            "TrueMoney Wallets are never given for a bank transfer (matched by its amount), but follow the same groups, hours, daily cap and order. The small line in “Which account members get now” is the wallet each group gets.",
+          ],
+        },
+        {
           id: "bank-list",
           href: "/bank-list",
           title: "Banks members can pick",
@@ -586,6 +608,14 @@ export const manual: Manual = {
       {
         q: "A member says they transferred, but the credit hasn't arrived",
         a: "Open Deposits and search by name, phone or deposit number: the row shows its status and what really came in. If it isn't there, look in the “Money in without a deposit” tab for money of that amount. Ask the member for the slip and compare it with the banking app: the amount must match to the satang, and it must come from the account the member added.",
+      },
+      {
+        q: "A member sent money by TrueMoney but the credit hasn't arrived",
+        a: "Open Deposits and search by the number the member sent from. A row with the channel “TrueMoney webhook” waiting to be checked says why under its status (sent from another number, or no secret key yet, say): check it in the TrueMoney app, then press “Credit a member”. If there is no row at all, look at the wallet's card on Site bank accounts: when TrueMoney last reached it, and whether it warns of a signature that didn't fit. If the money is really in the app but not in the system, credit it by hand on the member's page.",
+      },
+      {
+        q: "What is TrueMoney's secret key, and why enter it?",
+        a: "It's the key the TrueMoney app gives once the webhook URL is saved. TrueMoney signs every money-in message with it, so the system knows a message really came from TrueMoney and wasn't faked. Until it is entered, all money in waits for staff, and members don't see the TrueMoney deposit option yet.",
       },
       {
         q: "A member withdrew but hasn't received the money",

@@ -7,6 +7,8 @@ import { bankList } from "@/domain/banks";
 import { tickerNotes } from "@/domain/ticker";
 import { readLoginPopup } from "@/domain/login-popup";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
+import { webhookPath } from "@/server/payments/truemoney";
+import { memberSiteUrl } from "@/server/member-site";
 import { memberFilterWhere, memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
 import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
@@ -747,7 +749,14 @@ export async function getAudit({ limit = 200, actorId, action }: { limit?: numbe
 export async function getBanksPage(selected?: number) {
   const viewer = await requireEmployee("banks.view");
   await io();
-  const accounts = await listBankAccounts({ includeArchived: true });
+  // A TrueMoney account's webhook token is a secret: staff who only look at the accounts never receive it.
+  const manage = can(viewer, "banks.manage");
+  const listed = await listBankAccounts({ includeArchived: true });
+  const accounts = manage ? listed : listed.map((a) => (a.webhook ? { ...a, webhook: { ...a.webhook, token: null } } : a));
+  // Its address on the member site, as staff paste it into the TrueMoney app (only its path while MEMBER_SITE_URL is unset).
+  const site = memberSiteUrl();
+  const base = site ? site.replace(/\/+$/, "") : "";
+  const webhookUrls = Object.fromEntries(accounts.flatMap((a) => (a.webhook?.token ? [[a.id, `${base}${webhookPath(a.webhook.token)}`]] : []))) as Record<number, string>;
   const current = accounts.find((a) => a.id === selected) ?? accounts.find((a) => a.archivedAt === null) ?? null;
   // LINE bindings (migration 19): the bank's LINE account per deposit account, and when it last reported money.
   const ready = await tolerateMissingColumn(async () => (await q("SELECT notify_mid FROM bank_accounts LIMIT 0"), true), false);
@@ -770,7 +779,8 @@ export async function getBanksPage(selected?: number) {
     accounts,
     current,
     moves: current ? await bankMoves(current.id, 200) : [],
-    can: { manage: can(viewer, "banks.manage"), adjust: can(viewer, "banks.adjust") },
+    can: { manage, adjust: can(viewer, "banks.adjust") },
+    webhook: { urls: webhookUrls, siteMissing: site === null },
     deposits: {
       ready: rulesOn,
       rules: readDepositRules(settings.depositRules),

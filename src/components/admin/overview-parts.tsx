@@ -166,14 +166,14 @@ export function BalancesCard({ d, t }: { d: Overview; t: Dict }) {
   const list = d.accounts ?? [];
   const total = list.reduce((s, a) => s + a.balance, 0);
   const c = d.channels;
-  const credited = c ? c.qr.sum + c.line.sum + c.staff.sum : 0;
+  const credited = c ? c.qr.sum + c.line.sum + c.wallet.sum + c.staff.sum : 0;
   return (
     <DashCard
       title={ov.balances}
       footer={
         <>
           {d.owed !== null && <span className="tnum">{fmt(ov.owed, { amount: baht(d.owed) })}</span>}
-          {c && credited > 0 && <span className="tnum">{fmt(ov.auto, { pct: shareLabel(c.qr.sum + c.line.sum, credited) })}</span>}
+          {c && credited > 0 && <span className="tnum">{fmt(ov.auto, { pct: shareLabel(c.qr.sum + c.line.sum + c.wallet.sum, credited) })}</span>}
           <span className="ml-auto">
             <MoreLink href="/banks">{ov.manageBanks}</MoreLink>
           </span>
