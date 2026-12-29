@@ -118,7 +118,7 @@ export const content = {
     payFrom: "โอนจากบัญชี",
     inFlight: "กำลังส่งผ่านช่องทางชำระเงิน ({status})",
     payoutPartial: "ช่องทางชำระเงินโอนแล้ว {paid} เหลือ {left} ให้โอนเองแล้วบันทึก",
-    payoutFailed: "ส่งผ่านช่องทางชำระเงินไม่สำเร็จ ({status}) ส่งใหม่ โอนเอง หรือปฏิเสธได้",
+    payoutFailed: "ส่งผ่านช่องทางชำระเงินไม่สำเร็จ ({status})",
     payoutReversed: "ช่องทางชำระเงินคืนเงิน สมาชิกยังไม่ได้รับ ต้องจ่ายใหม่",
     gateway: "ช่องทางชำระเงิน",
     sandbox: "ทดสอบ",
@@ -126,6 +126,8 @@ export const content = {
     confirmSendNote: "ระบบจะโอนเงินจริงเข้าบัญชีสมาชิกทันที ยกเลิกไม่ได้",
     gatewayWarnFailed: "ก่อนทำรายการ ตรวจกับช่องทางชำระเงินว่ารายการเดิมจะไม่ถูกโอนซ้ำ",
     sendGateway: "ส่งผ่าน {name}",
+    /** the gateway's button, short, beside its logo (its whole name is sendGateway) */
+    send: "ส่ง",
     byHand: "โอนเอง",
     owed: "ยอดที่ต้องโอน",
     transferRef: "เลขอ้างอิงจากสลิป",

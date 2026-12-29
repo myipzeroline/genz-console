@@ -1,6 +1,6 @@
 "use client";
 
-import { Send } from "lucide-react";
+import { Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useConfirm } from "@/components/admin/confirm";
 import { useRun } from "@/components/admin/forms";
@@ -26,7 +26,9 @@ const box = "h-9 rounded-control border border-line-strong bg-surface px-2.5 tex
 
 /**
  * One pending withdrawal: send it through a payment gateway, record that staff paid it by hand (account,
- * and the bank's reference, both required), or reject it (the member gets the money back).
+ * and the bank's reference, both required), or reject it (the member gets the money back). The three sit on
+ * one row, the gateway's button short ("ส่ง" beside its logo; its name in the tooltip, the screen reader's
+ * label and the confirmation), and what went wrong with an earlier payout wraps above them, no wider.
  */
 export function WithdrawalReview({
   id,
@@ -54,6 +56,7 @@ export function WithdrawalReview({
     [k.payTo, summary.account],
   ];
   const gateway = payout.gateways.find((g) => g.id === gatewayId) ?? null;
+  const sendLabel = gateway ? fmt(rv.sendGateway, { name: gateway.name }) : "";
 
   if (payout.inFlight) {
     return <Badge tone="brand">{fmt(rv.inFlight, { status: payout.status ?? "-" })}</Badge>;
@@ -69,41 +72,54 @@ export function WithdrawalReview({
           : null;
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      {notice && <p className="max-w-72 text-right text-xs text-danger">{notice}</p>}
-      <span className="flex flex-wrap items-center justify-end gap-1.5">
-        {payout.gateways.length > 1 && (
-          <select aria-label={rv.gateway} value={gatewayId ?? ""} onChange={(e) => setGatewayId(Number(e.target.value))} className={`${box} max-w-40 text-xs`}>
-            {payout.gateways.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-                {g.sandbox ? ` (${rv.sandbox})` : ""}
-              </option>
-            ))}
-          </select>
-        )}
+    // As wide as the row of buttons: the note above adds no width of its own (w-0) and wraps to theirs, though never
+    // narrower than 14rem, so a lone "โอนเอง" doesn't squeeze it into a column of words.
+    <div className="inline-flex flex-col items-end gap-1.5 align-middle">
+      {notice && (
+        <p className="w-0 min-w-[max(100%,14rem)] text-right text-xs leading-snug text-danger">
+          <TriangleAlert className="mr-1 inline size-3.5 -translate-y-px align-middle" aria-hidden="true" />
+          {notice}
+        </p>
+      )}
+      {/* With more than one gateway, which one sends: on its own line, so the buttons keep to one row. */}
+      {payout.gateways.length > 1 && (
+        <select aria-label={rv.gateway} value={gatewayId ?? ""} onChange={(e) => setGatewayId(Number(e.target.value))} className={`${box} max-w-40 text-xs`}>
+          {payout.gateways.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+              {g.sandbox ? ` (${rv.sandbox})` : ""}
+            </option>
+          ))}
+        </select>
+      )}
+      <span className="flex items-center justify-end gap-1.5">
         {gateway && (
           <Button
             size="sm"
             loading={pending}
+            title={sendLabel}
+            aria-label={sendLabel}
             onClick={async () => {
               const answer = await ask({
                 title: rv.confirmSend,
                 tone: "danger",
                 details: [...base, [rv.gateway, `${gateway.name}${gateway.sandbox ? ` (${rv.sandbox})` : ""}`]],
                 note: payout.status === "failed" ? `${rv.confirmSendNote} ${rv.gatewayWarnFailed}` : rv.confirmSendNote,
-                confirmLabel: fmt(rv.sendGateway, { name: gateway.name }),
+                confirmLabel: sendLabel,
               });
               if (answer.ok) run(() => sendWithdrawalToGatewayAction(id, gateway.id));
             }}
           >
             {gateway.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={gateway.logo} alt="" width={18} height={18} className="size-[18px] object-contain" />
+              // The gateway's mark on a white tile, so its own colours read on the brand button.
+              <span className="-ml-1 grid size-5 place-items-center rounded-[5px] bg-white">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={gateway.logo} alt="" width={15} height={15} className="size-[15px] object-contain" />
+              </span>
             ) : (
               <Send className="size-4" aria-hidden="true" />
             )}
-            {fmt(rv.sendGateway, { name: gateway.name })}
+            {rv.send}
           </Button>
         )}
         {payout.canHand && (

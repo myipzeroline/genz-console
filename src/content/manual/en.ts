@@ -147,7 +147,7 @@ export const manual: Manual = {
           what: "Every member's withdrawal: the number, the status, the account to pay, how it was paid (a payment gateway or by hand), the amount asked and what was paid, and the times. Pay or refuse right from the row.",
           steps: [
             "The “To pay” tab has every withdrawal waiting; the page opens on it while anything waits. Check the name and number of the account to pay, the amount, and the member's history. The number on the “Withdrawals” menu is this tab's count, a payout still out at a payment gateway included; paid or refused ones no longer count.",
-            "Choose how to pay: the “Send via …” button (followed by the payment gateway's name) sends real money to the member's account at once and can't be undone; or “Pay by hand”: transfer in the banking app, then enter the account you paid from, the reference number from the slip, and press “Record as paid”.",
+            "Choose how to pay: the “Send” button with the payment gateway's logo (hover it to see the name; with several gateways, pick one in the box beside it first), then “Send via …” in the confirmation, sends real money to the member's account at once and can't be undone; or “Pay by hand”: transfer in the banking app, then enter the account you paid from, the reference number from the slip, and press “Record as paid”.",
             "If the withdrawal can't be paid (for example the account doesn't match, or you suspect fraud), press “Reject” with a reason. The money goes back into the member's wallet by itself.",
             "Search by withdrawal number, member name or phone, account number, reference or amount.",
           ],
