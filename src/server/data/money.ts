@@ -60,7 +60,6 @@ type DepositRow = {
   held_at: number | null;
   released_at: number | null;
   method: string | null;
-  slip: string | null;
   note: string | null;
   created_at: number;
   reviewed_at: number | null;
@@ -148,7 +147,7 @@ export async function getDepositsPage(params: Params) {
   const [deposits, notices] = await Promise.all([
     dIds.length
       ? q<DepositRow>(
-          `SELECT d.id, d.ref, d.user_id, d.amount, d.bonus, d.promotion_id, d.status, d.method, d.slip, d.note, d.created_at, d.reviewed_at, d.reviewed_by,
+          `SELECT d.id, d.ref, d.user_id, d.amount, d.bonus, d.promotion_id, d.status, d.method, d.note, d.created_at, d.reviewed_at, d.reviewed_by,
              d.held_at, d.released_at,
              d.gateway_txn_id, d.gateway_status, g.name AS g_name, g.mode AS g_mode, g.provider AS g_provider, g.logo AS g_logo,
              a.bank_code AS a_bank, a.account_no AS a_no, a.account_name AS a_name, COALESCE(e.username, e.name) AS reviewer,
@@ -274,7 +273,6 @@ export async function getDepositsPage(params: Params) {
           : null,
       txn: d.gateway_txn_id,
       gatewayStatus: d.gateway_status,
-      slip: d.slip,
       note: d.note,
       /** a deposit staff credited by hand (the member page's "ฝาก (พร้อมโปร)"): what they typed with it, the bank's reference */
       staffNote: staffNotes.get(Number(d.id)) ?? null,
@@ -365,7 +363,6 @@ type WithdrawalRow = {
   payout_at: number | null;
   payout_paid: number | null;
   payout_fee: number | null;
-  slip: string | null;
   transfer_ref: string | null;
   g_name: string | null;
   g_mode: string | null;
@@ -404,7 +401,7 @@ export async function getWithdrawalsPage(params: Params) {
     wIds.length
       ? q<WithdrawalRow>(
           `SELECT w.id, w.ref, w.user_id, w.amount, w.status, w.bank_code, w.bank_account, w.bank_name, w.note, w.created_at, w.reviewed_at, w.reviewed_by,
-             w.payout_method, w.payout_status, w.payout_ref, w.payout_txn_id, w.payout_at, w.payout_paid, w.payout_fee, w.slip, w.transfer_ref,
+             w.payout_method, w.payout_status, w.payout_ref, w.payout_txn_id, w.payout_at, w.payout_paid, w.payout_fee, w.transfer_ref,
              g.name AS g_name, g.mode AS g_mode, g.provider AS g_provider, g.logo AS g_logo, f.bank_code AS f_bank, f.account_no AS f_no, COALESCE(e.username, e.name) AS reviewer,
              u.name, u.phone, u.bank_code AS u_bank, u.bank_account AS u_account, u.bank_name AS u_bank_name
            FROM withdrawals w JOIN users u ON u.id = w.user_id
@@ -477,7 +474,6 @@ export async function getWithdrawalsPage(params: Params) {
           /** credit cut above the member's withdrawal cap with this withdrawal (never paid; null for none) */
           capCut: cutOf.get(Number(w.id)) ?? null,
           transferRef: w.transfer_ref,
-          slip: w.slip,
           note: w.note,
           createdAt: Number(w.created_at),
           doneAt: w.status === "pending" ? null : Number(w.payout_at ?? w.reviewed_at ?? w.created_at),

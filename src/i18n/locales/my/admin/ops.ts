@@ -30,7 +30,7 @@ export const ops: typeof th = {
     stamp: { created: "C", success: "S", bank: "B", createdTitle: "ဖန်တီးချိန်", successTitle: "အောင်မြင်ချိန်" },
     cols: { no: "စဉ်", view: "ကြည့်" },
     view: "{ref} ကိုဖွင့်ရန်",
-    keys: { txn: "TXN", ref: "ကိုးကား", slip: "ပြေစာ" },
+    keys: { txn: "TXN", ref: "ကိုးကား" },
     waited: "{time} စောင့်ဆဲ",
     seconds: "{n} စက္ကန့်",
     minutes: "{n} မိနစ်",
@@ -91,7 +91,6 @@ export const ops: typeof th = {
       sandbox: "စမ်းသပ်",
       by: "{name} မှ အတည်ပြု",
       auto: "အလိုအလျောက်",
-      slip: "ပြေစာကြည့်ရန်",
       bankTime: "ဘဏ်အချိန်",
       empty: {
         review: "စစ်ရန် မရှိပါ",
@@ -136,7 +135,6 @@ export const ops: typeof th = {
       capCut: "ကန့်သတ်ထက်ပို ဖြတ်ငွေ",
       byHand: "ကိုယ်တိုင်လွှဲ",
       from: "{bank} ··{last4} မှ",
-      slip: "ပြေစာကြည့်ရန်",
       by: "{name} မှ",
       paidTwice: "နှစ်ခါပေးမိ: စစ်ဆေးပြီး ငွေပြန်တောင်းပါ",
       empty: {

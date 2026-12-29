@@ -69,7 +69,6 @@ export interface Deposit {
   toBank: ReceivingAccount | null;
   createdAt: number;
   expiresAt: number;
-  hasSlip: boolean;
   note: string | null;
 }
 
@@ -82,7 +81,6 @@ export const toDeposit = (r: DepositRow): Deposit => ({
   toBank: json.parse<ReceivingAccount | null>(r.to_bank, null),
   createdAt: r.created_at,
   expiresAt: r.expires_at,
-  hasSlip: !!r.slip,
   note: r.note,
 });
 

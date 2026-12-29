@@ -30,7 +30,7 @@ export const ops: typeof th = {
     stamp: { created: "C", success: "S", bank: "B", createdTitle: "ສ້າງລາຍການ", successTitle: "ສຳເລັດ" },
     cols: { no: "ລຳດັບ", view: "ເບິ່ງ" },
     view: "ເປີດລາຍການ {ref}",
-    keys: { txn: "TXN", ref: "ອ້າງອີງ", slip: "ສະລິບ" },
+    keys: { txn: "TXN", ref: "ອ້າງອີງ" },
     waited: "ລໍຖ້າມາ {time}",
     seconds: "{n} ວິນາທີ",
     minutes: "{n} ນາທີ",
@@ -91,7 +91,6 @@ export const ops: typeof th = {
       sandbox: "ທົດສອບ",
       by: "ອະນຸມັດໂດຍ {name}",
       auto: "ອັດຕະໂນມັດ",
-      slip: "ເບິ່ງສະລິບ",
       bankTime: "ເວລາທະນາຄານ",
       empty: {
         review: "ບໍ່ມີລາຍການລໍຖ້າກວດ",
@@ -135,7 +134,6 @@ export const ops: typeof th = {
       capCut: "ຕັດເກີນອັ້ນຖອນ",
       byHand: "ໂອນເອງ",
       from: "ຈາກ {bank} ··{last4}",
-      slip: "ເບິ່ງສະລິບ",
       by: "ໂດຍ {name}",
       paidTwice: "ຈ່າຍຊ້ຳ: ກວດສອບ ແລະ ຮຽກເງິນຄືນ",
       empty: {

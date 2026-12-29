@@ -33,7 +33,7 @@ const walletKind = (type: string | null, t: Dict) => (isWalletType(type) ? t.adm
 
 /**
  * The deposits list as a payments console shows transactions: the row's place and a button that opens the
- * deposit, its number (and the gateway's transaction, or the slip), its state and how long crediting took,
+ * deposit, its number (and the gateway's transaction; no slip: members attach none), its state and how long crediting took,
  * the channel it came through with who credited it, the account it was paid from, the amounts, the member,
  * and when it was made and credited. It scrolls sideways; what staff can do stays at the right edge.
  * Money in from LINE that no deposit took has a row of its own, to match or close.
@@ -95,13 +95,6 @@ function DepositRow({ no, r, d, t, manage }: { no: number; r: Deposit; d: Deposi
           {r.channel === "qr" && r.txn && (
             <KeyLine label={m.keys.txn}>
               <KeyRef text={r.txn} m={m} />
-            </KeyLine>
-          )}
-          {r.channel === "bank" && r.slip && (
-            <KeyLine label={m.keys.slip}>
-              <a href={`/media/${r.slip}`} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
-                {dp.slip}
-              </a>
             </KeyLine>
           )}
         </RefCell>

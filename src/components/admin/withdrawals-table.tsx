@@ -26,7 +26,7 @@ import type { WithdrawalsPage } from "@/server/data/money";
 
 /**
  * The withdrawals list as a payments console shows payouts: the row's place and a button that opens the
- * withdrawal, its number (and the gateway's transaction, or the bank's reference and the slip), its state and
+ * withdrawal, its number (and the gateway's transaction, or the bank's reference), its state and
  * how long paying took, how it was paid and by whom, the member's account to pay (whole, and copied, for
  * staff who pay), the amounts, the member, and when it was asked for and paid. It scrolls sideways; paying or
  * refusing stays at the right edge.
@@ -77,13 +77,6 @@ export function WithdrawalsTable({ d, t }: { d: WithdrawalsPage; t: Dict }) {
                   {byHand && r.transferRef && (
                     <KeyLine label={m.keys.ref}>
                       <span className="tnum">{r.transferRef}</span>
-                    </KeyLine>
-                  )}
-                  {byHand && r.slip && (
-                    <KeyLine label={m.keys.slip}>
-                      <a href={`/media/${r.slip}`} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
-                        {wd.slip}
-                      </a>
                     </KeyLine>
                   )}
                 </RefCell>

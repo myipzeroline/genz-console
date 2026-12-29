@@ -32,7 +32,7 @@ export const ops = {
     cols: { no: "ลำดับ", view: "ดู" },
     view: "เปิดรายการ {ref}",
     /** the small labels of the references under a request number */
-    keys: { txn: "TXN", ref: "อ้างอิง", slip: "สลิป" },
+    keys: { txn: "TXN", ref: "อ้างอิง" },
     waited: "รอมา {time}",
     seconds: "{n} วินาที",
     minutes: "{n} นาที",
@@ -93,7 +93,6 @@ export const ops = {
       sandbox: "ทดสอบ",
       by: "อนุมัติโดย {name}",
       auto: "อัตโนมัติ",
-      slip: "ดูสลิป",
       bankTime: "เวลาธนาคาร",
       empty: {
         review: "ไม่มีรายการรอตรวจ",
@@ -137,7 +136,6 @@ export const ops = {
       capCut: "ตัดเกินอั้นถอน",
       byHand: "โอนเอง",
       from: "จาก {bank} ··{last4}",
-      slip: "ดูสลิป",
       by: "โดย {name}",
       paidTwice: "จ่ายซ้ำ: ตรวจสอบและเรียกเงินคืน",
       empty: {

@@ -30,7 +30,7 @@ export const ops: typeof th = {
     stamp: { created: "C", success: "S", bank: "B", createdTitle: "Created", successTitle: "Success" },
     cols: { no: "No.", view: "View" },
     view: "Open {ref}",
-    keys: { txn: "TXN", ref: "Ref", slip: "Slip" },
+    keys: { txn: "TXN", ref: "Ref" },
     waited: "Waiting {time}",
     seconds: "{n} s",
     minutes: "{n} min",
@@ -92,7 +92,6 @@ export const ops: typeof th = {
       sandbox: "Test",
       by: "Approved by {name}",
       auto: "Automatic",
-      slip: "View slip",
       bankTime: "Bank time",
       empty: {
         review: "Nothing waiting to be checked",
@@ -137,7 +136,6 @@ export const ops: typeof th = {
       capCut: "Cut above cap",
       byHand: "By hand",
       from: "From {bank} ··{last4}",
-      slip: "View slip",
       by: "By {name}",
       paidTwice: "Paid twice: check and get the money back",
       empty: {
