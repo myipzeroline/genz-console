@@ -43,6 +43,7 @@ export const REPORT_FILTERS: Partial<Record<ReportId, FilterSpec>> = {
   firstdeposits: SEARCH,
   nodeposit: SEARCH,
   turnover: SEARCH,
+  referrers: SEARCH,
 };
 
 /** The longest search kept, as the lists keep it. */

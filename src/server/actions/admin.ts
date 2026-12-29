@@ -109,6 +109,8 @@ import { LOG_MAX_DAYS, logPeriod } from "@/domain/transfer-audit";
 import type { MoneyAlert } from "@/domain/money-alerts";
 import { waitingAlerts } from "@/server/services/money-alerts";
 import { PRODUCT_NAME, transferReady, type TransferProduct } from "@/server/transfer-api";
+import { uuidv7 } from "@/domain/uuid";
+import { findReferrers, type ReferrerOption } from "@/server/data/member-search";
 
 
 const done = (message: string): ActionResult => {
@@ -147,6 +149,17 @@ function flat(obj: Record<string, unknown>, prefix = ""): Record<string, unknown
 
 /* ---------- members ---------- */
 
+/** Members matching what staff typed, to pick as a referrer (the member list's filter by referrer). */
+export async function findReferrersAction(typed: unknown): Promise<ActionResult<ReferrerOption[]>> {
+  const g = await gate("members.view");
+  if ("refusal" in g) return g.refusal;
+  return { ok: true, data: await findReferrers(g.viewer, typeof typed === "string" ? typed : "") };
+}
+
+/**
+ * Add or deduct a member's credit by hand, in baht. The credit and the points it earns share one reference, which
+ * the member's history shows and staff can search (the credit adjustments report, the member page).
+ */
 export async function adjustBalanceAction(userId: number, amountBaht: number, note: string): Promise<ActionResult> {
   const g = await gate("members.adjust");
   if ("refusal" in g) return g.refusal;
@@ -164,13 +177,15 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
   const target = await q1<{ role: string; status: string }>("SELECT role, status FROM users WHERE id = ?", userId);
   if (target?.role !== "member") return { ok: false, error: g.e.admin.adjustMemberOnly };
   if (target.status === "closed") return { ok: false, error: g.e.admin.memberAlreadyClosed };
+  const now = Date.now();
+  const ref = uuidv7(now);
   let earned = 0;
   if (amount < 0) {
     // The games play with the main balance itself (AMB seamless): a deduction comes straight off it.
     try {
       await tx(async () => {
-        await move(userId, "balance", amount, "adjust", { note: reason, actorId: g.viewer.id });
-        await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, note: reason, points: 0 }, Date.now(), g.ip);
+        await move(userId, "balance", amount, "adjust", { ref, note: reason, now, actorId: g.viewer.id });
+        await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, ref, note: reason, points: 0 }, now, g.ip);
       });
     } catch (e) {
       if (e instanceof InsufficientFundsError) return { ok: false, error: g.e.admin.adjustInsufficient };
@@ -179,20 +194,24 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
     // Credit taken under the guard's line frees the member there and then ("busted": the condition and the turnover
     // left are cleared, as their next credit would), so the member page and the member site show it at once. The
     // games' credit counts as ever. The deduction stands whatever this says.
-    await guarded(userId, async (guard) => guard.bound).catch((error) => console.error("[adjust] guard:", error instanceof Error ? error.message : error));
+    await guarded(userId, async (guard) => guard.bound, { now }).catch((error) => console.error("[adjust] guard:", error instanceof Error ? error.message : error));
     return done(fmt(g.e.admin.adjusted, { amount: formatBaht(amount) }));
   }
   // No credit by hand for a member under the credit guard's condition (the owner's rule, as on WinMega: it would mix
   // with the bonus the condition guards): staff lift the condition on the member's page first if they must.
-  const into = await guarded(userId, async (guard) => {
-    // Bound only because a game could not be read is said so (try again), not "lift the condition".
-    if (guard.bound) return guard.credit === null ? ("silent" as const) : ("bound" as const);
-    const to = await giveCredit(guard, userId, amount, "adjust", { note: reason, actorId: g.viewer.id });
-    // Credit added through the back office earns points like a deposit (a deduction takes none back).
-    earned = await awardPoints(userId, amount, "topup", { note: reason, actorId: g.viewer.id });
-    await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, note: reason, points: earned }, guard.now, g.ip);
-    return to;
-  });
+  const into = await guarded(
+    userId,
+    async (guard) => {
+      // Bound only because a game could not be read is said so (try again), not "lift the condition".
+      if (guard.bound) return guard.credit === null ? ("silent" as const) : ("bound" as const);
+      const to = await giveCredit(guard, userId, amount, "adjust", { ref, note: reason, actorId: g.viewer.id });
+      // Credit added through the back office earns points like a deposit (a deduction takes none back).
+      earned = await awardPoints(userId, amount, "topup", { ref, note: reason, actorId: g.viewer.id, now: guard.now });
+      await audit(g.viewer.id, "member.adjust", `user:${userId}`, { amount, ref, note: reason, points: earned }, guard.now, g.ip);
+      return to;
+    },
+    { now },
+  );
   if (into === "bound") return { ok: false, error: g.e.admin.adjustBound };
   if (into === "silent") return { ok: false, error: g.e.admin.adjustGamesSilent };
   const message = fmt(g.e.admin.adjusted, { amount: `+${formatBaht(amount)}` });

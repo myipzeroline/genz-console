@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { NoCell } from "@/components/admin/money-cells";
+import { KeyRef, NoCell } from "@/components/admin/money-cells";
 import { MoneyToolbar } from "@/components/admin/money-toolbar";
 import { Pager } from "@/components/admin/pager";
 import { Figure, Table, Td, Th } from "@/components/admin/ui";
@@ -15,7 +15,7 @@ import type { Adjustments } from "@/server/data/adjustments";
 /**
  * An adjustment report (the page reads `d` with getAdjustments): every member's credit or points staff added or
  * took by hand over the period, newest first, with what was added and taken in all; searchable by member, staff
- * member, reason or amount, and paged. A member's name opens their page.
+ * member, reason, reference or amount, and paged. A member's name opens their page.
  */
 export function AdjustReport({ d, t }: { d: Adjustments; t: Dict }) {
   const kind: AdjustKind = d.kind;
@@ -102,7 +102,15 @@ export function AdjustReport({ d, t }: { d: Adjustments; t: Dict }) {
               return (
                 <tr key={r.id}>
                   <NoCell no={first + i + 1} />
-                  <Td className="tnum whitespace-nowrap text-ink-2">{formatStamp(r.at)}</Td>
+                  <Td className="tnum whitespace-nowrap text-ink-2">
+                    {formatStamp(r.at)}
+                    {/* The reference the member's history shows, to find what a member quotes. */}
+                    {r.ref && (
+                      <span className="mt-0.5 block text-xs text-ink-3">
+                        <KeyRef text={r.ref} m={m} />
+                      </span>
+                    )}
+                  </Td>
                   <Td>
                     {d.members ? (
                       <Link href={`/members/${r.userId}`} className="block hover:text-brand">

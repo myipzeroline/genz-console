@@ -38,6 +38,7 @@ import { lastStatsSync } from "@/server/services/game-stats";
 import { memberLevel } from "@/server/services/levels";
 import { adminProduct, listGameProducts } from "@/server/services/game-products";
 import { gameHistory } from "@/server/data/game-history";
+import { referrerById } from "@/server/data/member-search";
 import { getLang } from "@/i18n/rsc";
 import { cdnReady } from "@/server/cdn";
 import { listContacts } from "@/server/line/records";
@@ -63,11 +64,11 @@ const MEMBER_ORDER: Record<MemberSort, string> = {
   updated: "profile_updated_at DESC",
 };
 
-export async function getMembers({ q: search, status, sort, limit, page, source }: MemberListView) {
+export async function getMembers({ q: search, status, sort, limit, page, ref, refLevel, source }: MemberListView) {
   const viewer = await requireEmployee("members.view");
   await io();
   const found = memberSearchWhere(search);
-  const filter = memberFilterWhere({ source });
+  const filter = memberFilterWhere({ ref, refLevel, source });
   const where = `u.role = 'member' AND u.is_simulated = 0 ${found ? `AND ${found.sql}` : ""} ${filter ? `AND ${filter.sql}` : ""}`;
   const params: (string | number)[] = [...(found?.params ?? []), ...(filter?.params ?? [])];
   // Anything that is neither active nor closed counts as suspended, as the badges show it.
@@ -99,6 +100,9 @@ export async function getMembers({ q: search, status, sort, limit, page, source 
     bank_code: string | null;
     bank_account: string | null;
     bank_name: string | null;
+    ref_id: number | null;
+    ref_name: string | null;
+    ref_phone: string | null;
     source_name: string | null;
   };
   // When a member's details last changed, and the staff member who changed them (none: the member did).
@@ -110,8 +114,9 @@ export async function getMembers({ q: search, status, sort, limit, page, source 
   const read = (updated: string) =>
     q<ListRow>(
       `SELECT u.id, u.phone, u.name, u.status, u.balance, u.created_at, u.last_login_at, ${updated}, u.bank_code, u.bank_account, u.bank_name,
-              (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets, ss.name AS source_name
-       FROM users u LEFT JOIN signup_sources ss ON ss.id = u.signup_source_id
+              (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets,
+              r.id AS ref_id, r.name AS ref_name, r.phone AS ref_phone, ss.name AS source_name
+       FROM users u LEFT JOIN users r ON r.id = u.upline1_id LEFT JOIN signup_sources ss ON ss.id = u.signup_source_id
        WHERE ${where} ${status === "all" ? "" : `AND ${kind} = ?`}
        ORDER BY ${MEMBER_ORDER[sort]}, u.id DESC LIMIT ? OFFSET ?`,
       ...params,
@@ -125,7 +130,10 @@ export async function getMembers({ q: search, status, sort, limit, page, source 
   const people = new Map<number, Identity>(
     rows.map((r) => [r.id, { phone: r.phone, bankCode: r.bank_code, bankAccount: r.bank_account, name: r.name, bankName: r.bank_name }]),
   );
-  const blocked = rows.length ? await blockedAmong(people) : new Set<number>();
+  const [blocked, referrer] = await Promise.all([
+    rows.length ? blockedAmong(people) : Promise.resolve(new Set<number>()),
+    ref !== null ? referrerById(viewer, ref) : Promise.resolve(null),
+  ]);
   const view = contactView(viewer);
   const first = (current - 1) * limit;
   // `no` is the row's position in the whole filtered list, so it carries on across pages.
@@ -149,6 +157,8 @@ export async function getMembers({ q: search, status, sort, limit, page, source 
       blocked: blocked.has(r.id),
       /** the member's player name at AMB (made by the aggregator on their first game) */
       gameUser: ambUsername(ambPrefix(), r.id),
+      /** who referred the member (level 1), as this viewer may see their phone */
+      referrer: r.ref_id === null ? null : { id: Number(r.ref_id), name: r.ref_name ?? "", phone: view.phone(r.ref_phone) },
       /** the sign-up source the member named */
       source: r.source_name,
     })),
@@ -156,6 +166,8 @@ export async function getMembers({ q: search, status, sort, limit, page, source 
     total,
     page: current,
     pages,
+    /** the referrer the list is filtered by, to name them above it */
+    referrer,
   };
 }
 
@@ -240,9 +252,10 @@ export async function getMember(userId: number) {
     user.upline1_id
       ? q1<{ id: number; phone: string | null; name: string }>("SELECT id, phone, name FROM users WHERE id = ?", user.upline1_id)
       : Promise.resolve(undefined),
-    // Every staff change to this member's balance: who, how much, and why.
-    q<{ id: number; amount: number; balance_after: number; note: string | null; created_at: number; staff: string | null }>(
-      `SELECT t.id, t.amount, t.balance_after, t.note, t.created_at, COALESCE(s.username, s.name) AS staff
+    // Every staff change to this member's balance: who, how much, and why; where it went (credit the guard held
+    // is staff's too) and its reference (none on those made before adjustments had one).
+    q<{ id: number; wallet: string; amount: number; balance_after: number; ref: string | null; note: string | null; created_at: number; staff: string | null }>(
+      `SELECT t.id, t.wallet, t.amount, t.balance_after, t.ref, t.note, t.created_at, COALESCE(s.username, s.name) AS staff
        FROM transactions t LEFT JOIN employees s ON s.id = t.actor_id
        WHERE t.user_id = ? AND t.type = 'adjust' ORDER BY t.id DESC LIMIT 50`,
       userId,

@@ -14,6 +14,7 @@ const PLACEHOLDER: Partial<Record<ReportId, keyof Words["placeholder"]>> = {
   bets: "bets",
   vouchers: "vouchers",
   signins: "signins",
+  referrers: "referrers",
 };
 
 /**

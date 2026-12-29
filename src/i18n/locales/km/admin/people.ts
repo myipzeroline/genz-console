@@ -2,7 +2,29 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
-    filters: { source: "ប្រភព", allSources: "គ្រប់ប្រភព", noSource: "មិនបញ្ជាក់" },
+    filters: {
+      byReferrer: "តាមអ្នកណែនាំ",
+      referredBy: "ណែនាំដោយ {name}",
+      level1: "កម្រិត 1",
+      level2: "កម្រិត 2",
+      clearReferrer: "ឈប់ច្រោះតាមអ្នកណែនាំ",
+      pickTitle: "មើលសមាជិកតាមអ្នកណែនាំ",
+      pickText: "ជ្រើសអ្នកណែនាំ បញ្ជីនឹងបង្ហាញតែមិត្តដែលគាត់អញ្ជើញមក",
+      source: "ប្រភព",
+      allSources: "គ្រប់ប្រភព",
+      noSource: "មិនបញ្ជាក់",
+    },
+    picker: {
+      search: "លេខទូរស័ព្ទ ឈ្មោះ កូដណែនាំ ឬលេខសមាជិក",
+      hint: "វាយលេខទូរស័ព្ទអ្នកណែនាំ (មួយផ្នែកក៏បាន) ឈ្មោះ កូដណែនាំ លេខសមាជិក ឬឈ្មោះអ្នកប្រើហ្គេម",
+      results: "លទ្ធផលស្វែងរក",
+      empty: "រកមិនឃើញសមាជិកដែលត្រូវនឹង {q}",
+      friends: "មិត្ត {n}",
+      inactive: "មិនដំណើរការ",
+    },
+    row: {
+      referredBy: "ណែនាំដោយ {name}",
+    },
     blocked: "ត្រូវបានហាមឃាត់",
     name: "ឈ្មោះ",
     phone: "លេខទូរស័ព្ទ",
@@ -160,6 +182,9 @@ export const people: typeof th = {
     cashbackWallet: "កាបូបប្រាក់ត្រឡប់",
     affiliateWallet: "កាបូបណែនាំ",
     upline: "អ្នកណែនាំ",
+    friends: "មិត្តដែលបានណែនាំ",
+    seeFriends: "មើលបញ្ជីមិត្តដែលបានណែនាំ",
+    friendsOf: "មិត្តផ្សេងទៀតរបស់អ្នកណែនាំ",
     turnoverLeft: "ការចាក់ដែលនៅត្រូវធ្វើ",
     turnoverGoes: "ផុតលក្ខខណ្ឌហើយ (ក្រេឌីតក្រោមកម្រិត) ប្រព័ន្ធនឹងលុបចំនួននេះនៅប្រតិបត្តិការបន្ទាប់",
     blocked: "ហាមឃាត់",

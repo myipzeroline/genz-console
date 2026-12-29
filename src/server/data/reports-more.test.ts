@@ -21,7 +21,7 @@ vi.mock("@/server/db", () => ({
   json: { parse: (v: unknown, fallback: unknown) => (typeof v === "string" ? JSON.parse(v) : fallback) },
 }));
 
-const { checkins, commissions, expenses, firstDeposits, memberEdits, missions, points, promoClaims, providers, signIns, vouchers, wheel } = await import("./reports-more");
+const { checkins, commissions, expenses, firstDeposits, memberEdits, missions, points, promoClaims, providers, referrers, signIns, vouchers, wheel } = await import("./reports-more");
 
 const R = { ...th.admin.reports, lang: "th" as const, t: th };
 // A staff member who may not contact members: phone numbers come out masked.
@@ -271,4 +271,34 @@ test("promotions taken, of one promotion; coupons found by their code", async ()
   asked.length = 0;
   await vouchers(period, viewer, R, SCREEN_ROWS, { q: "NEWYEAR" });
   expect(asked[0].sql).toContain("AND (v.code LIKE ? OR u.name LIKE ? OR u.phone LIKE ?)");
+});
+
+test("referrers found by name, phone or referral code: the search's parameters come after the columns' own", async () => {
+  await referrers(period, viewer, R, SCREEN_ROWS, { q: "AB12" });
+  expect(asked[0].sql).toContain("AND (u.name LIKE ? OR u.phone LIKE ? OR u.ref_code LIKE ?)");
+  expect(asked[0].params).toHaveLength(13);
+  expect(asked[0].params.slice(-3)).toEqual(["%AB12%", "%AB12%", "%AB12%"]);
+});
+
+test("a referrer's row: friends, what they did in the period in baht, the commission paid; play by whole days", async () => {
+  rows.set("users", [
+    { id: 7, name: "สมชาย", phone: "0812345678", ref_code: "AB12CD", friends: 5, new_friends: 2, first_deposits: 1, friend_deposits: 150_000, friend_bets: 900_000, commission: 4_500 },
+    { id: 9, name: "", phone: null, ref_code: "ZZ99", friends: 1, new_friends: 0, first_deposits: 0, friend_deposits: null, friend_bets: null, commission: null },
+  ]);
+  const t = await referrers(period, viewer, R, SCREEN_ROWS);
+  // The days of play are the period's whole days, the day before its end included.
+  expect(asked[0].params.slice(6, 8)).toEqual(["2026-12-01", "2026-12-23"]);
+  expect(t.rows).toEqual([
+    { name: "สมชาย", phone: "081-xxx-5678", code: "AB12CD", friends: 5, newFriends: 2, firstDeposits: 1, deposits: 150_000, bets: 900_000, commission: 4_500 },
+    { name: "#9", phone: null, code: "ZZ99", friends: 1, newFriends: 0, firstDeposits: 0, deposits: 0, bets: 0, commission: 0 },
+  ]);
+  expect(t.figures?.map((f) => [f.key, f.value])).toEqual([
+    ["referrers", 2],
+    ["newFriends", 2],
+    ["firstDeposits", 1],
+    ["deposits", 150_000],
+    ["bets", 900_000],
+    ["commission", 4_500],
+  ]);
+  expect(t.totals).toMatchObject({ friends: 6, commission: 4_500 });
 });

@@ -49,12 +49,25 @@ describe("the views: everything, what was added, what was taken", () => {
 });
 
 describe("the search: the member, the staff member, the reason, or an amount either way", () => {
-  test("credit: the member's name, phone or username, the staff member's username or name, the reason; baht as an amount added or taken", () => {
+  test("credit: the member's name, phone or username, the staff member's username or name, the reason, the reference; baht as an amount added or taken", () => {
     const w = adjustScope("credit", list({ q: "50" }));
-    for (const col of ["u.name", "u.phone", "u.username", "s.username", "s.name", "t.note"]) expect(w.sql).toContain(`${col} LIKE ?`);
+    for (const col of ["u.name", "u.phone", "u.username", "s.username", "s.name", "t.note", "t.ref"]) expect(w.sql).toContain(`${col} LIKE ?`);
     expect(w.sql).toContain("t.amount = ? OR t.amount = ?");
     // ฿50 is 5,000 satang.
     expect(w.params).toEqual(expect.arrayContaining([5_000, -5_000, "%50%"]));
+  });
+
+  test("a whole reference pasted (as members copy it from their history) is found in any period, in either of its forms", () => {
+    for (const q of ["0194F1D2-7C3A-7B11-8000-0123456789AB", "0194f1d27c3a7b1180000123456789ab"]) {
+      const w = adjustScope("credit", list({ q, period: "yesterday" }));
+      expect(w.sql).not.toContain("t.created_at >= ?");
+      expect(w.sql).toContain("t.ref LIKE ?");
+      expect(w.params).toEqual(expect.arrayContaining(["%0194f1d2-7c3a-7b11-8000-0123456789ab%", "%0194f1d27c3a7b1180000123456789ab%"]));
+    }
+  });
+
+  test("anything short of a whole reference still searches the period only", () => {
+    expect(adjustScope("credit", list({ q: "0194f1d2", period: "yesterday" })).sql).toContain("t.created_at >= ? AND t.created_at < ?");
   });
 
   test("points: a number is that many points added or taken, not baht", () => {
@@ -108,17 +121,18 @@ describe("a row", () => {
   const mask = (p: string | null) => (p ? `···${p.slice(-3)}` : null);
 
   test("credit the guard held: marked held, with the held balance before and after", () => {
-    const r = adjustRow({ id: 7, at: 1_000, user_id: 3, name: "Dara", phone: "012345678", wallet: "held", amount: 5_000, after: 5_000, note: "ฝากไม่เข้า", staff: "admin1" }, mask);
-    expect(r).toEqual({ id: 7, at: 1_000, userId: 3, name: "Dara", phone: "···678", amount: 5_000, before: 0, after: 5_000, held: true, staff: "admin1", note: "ฝากไม่เข้า" });
+    const r = adjustRow({ id: 7, at: 1_000, user_id: 3, name: "Dara", phone: "012345678", wallet: "held", amount: 5_000, after: 5_000, note: "ฝากไม่เข้า", staff: "admin1", ref: "0194f1d2-7c3a-7b11-8000-0123456789ab" }, mask);
+    expect(r).toEqual({ id: 7, at: 1_000, userId: 3, name: "Dara", phone: "···678", amount: 5_000, before: 0, after: 5_000, held: true, staff: "admin1", note: "ฝากไม่เข้า", ref: "0194f1d2-7c3a-7b11-8000-0123456789ab" });
   });
 
   test("a deduction from the main balance, as the database returns it: before is what the member had", () => {
-    const r = adjustRow({ id: "8", at: "2000", user_id: "3", name: "Dara", phone: null, wallet: "balance", amount: "-1500", after: "3500", note: null, staff: null }, mask);
-    expect(r).toEqual({ id: 8, at: 2_000, userId: 3, name: "Dara", phone: null, amount: -1_500, before: 5_000, after: 3_500, held: false, staff: null, note: "" });
+    const r = adjustRow({ id: "8", at: "2000", user_id: "3", name: "Dara", phone: null, wallet: "balance", amount: "-1500", after: "3500", note: null, staff: null, ref: null }, mask);
+    // Adjustments made before they had a reference keep none.
+    expect(r).toEqual({ id: 8, at: 2_000, userId: 3, name: "Dara", phone: null, amount: -1_500, before: 5_000, after: 3_500, held: false, staff: null, note: "", ref: null });
   });
 
   test("points have no wallet: never held", () => {
-    const r = adjustRow({ id: 9, at: 3_000, user_id: 4, name: "Sok", phone: null, wallet: null, amount: 200, after: 1_200, note: "event", staff: "admin2" }, mask);
+    const r = adjustRow({ id: 9, at: 3_000, user_id: 4, name: "Sok", phone: null, wallet: null, amount: 200, after: 1_200, note: "event", staff: "admin2", ref: null }, mask);
     expect(r).toMatchObject({ amount: 200, before: 1_000, after: 1_200, held: false });
   });
 });

@@ -1271,3 +1271,92 @@ export async function signupSources(r: DateRange, R: ReportsDict): Promise<Repor
     note: R.signupsources.note,
   };
 }
+
+/**
+ * Referrers: every member who has referred someone, with what their friends (level 1) did in the period: who
+ * signed up, who first deposited, how much they deposited and played; and the referral commission paid to the
+ * referrer in the period (levels 1 and 2). The member list filtered by a referrer (members?ref=<id>) lists the
+ * friends.
+ */
+export async function referrers(r: DateRange, viewer: Employee, R: ReportsDict, limit: number, filter: ReportFilter = {}): Promise<ReportTable> {
+  const c = R.referrers.cols;
+  const view = contactView(viewer);
+  const days = { from: dayKey(r.startMs), to: dayKey(r.endMs - 1) };
+  const { rows, truncated, tally } = await recordList<{
+    id: number;
+    name: string;
+    phone: string | null;
+    ref_code: string;
+    friends: number;
+    new_friends: number;
+    first_deposits: number;
+    friend_deposits: number | null;
+    friend_bets: number | null;
+    commission: number | null;
+  }>(
+    narrowed(
+      {
+        select: `u.id, u.name, u.phone, u.ref_code,
+                 (SELECT COUNT(*) FROM users f WHERE f.upline1_id = u.id AND f.is_simulated = 0) AS friends,
+                 (SELECT COUNT(*) FROM users f WHERE f.upline1_id = u.id AND f.is_simulated = 0 AND f.created_at >= ? AND f.created_at < ?) AS new_friends,
+                 (SELECT COUNT(*) FROM users f WHERE f.upline1_id = u.id AND f.is_simulated = 0 AND f.first_deposit_at >= ? AND f.first_deposit_at < ?) AS first_deposits,
+                 (SELECT SUM(d.amount) FROM deposits d JOIN users f ON f.id = d.user_id
+                   WHERE f.upline1_id = u.id AND f.is_simulated = 0 AND d.status = 'approved' AND d.reviewed_at >= ? AND d.reviewed_at < ?) AS friend_deposits,
+                 (SELECT SUM(s.bets) FROM game_daily_stats s JOIN users f ON f.id = s.user_id
+                   WHERE f.upline1_id = u.id AND f.is_simulated = 0 AND s.day_key >= ? AND s.day_key <= ?) AS friend_bets,
+                 (SELECT SUM(t.amount) FROM transactions t WHERE t.user_id = u.id AND t.type = 'aff_earn' AND t.created_at >= ? AND t.created_at < ?) AS commission`,
+        from: "users u",
+        where: "u.role = 'member' AND u.is_simulated = 0 AND EXISTS (SELECT 1 FROM users f WHERE f.upline1_id = u.id AND f.is_simulated = 0)",
+        order: "commission DESC, new_friends DESC, friends DESC, u.id DESC",
+        params: [r.startMs, r.endMs, r.startMs, r.endMs, r.startMs, r.endMs, days.from, days.to, r.startMs, r.endMs],
+      },
+      searchWhere(filter.q, [...MEMBER_SEARCH, "u.ref_code"]),
+    ),
+    limit,
+    { sums: ["friends", "new_friends", "first_deposits", "friend_deposits", "friend_bets", "commission"] },
+  );
+  const s = tally.sums;
+  return {
+    figures: [
+      figure("referrers", c.name, tally.n, "int"),
+      figure("newFriends", c.newFriends, s.new_friends, "int"),
+      figure("firstDeposits", c.firstDeposits, s.first_deposits, "int"),
+      figure("deposits", c.deposits, s.friend_deposits, "baht"),
+      figure("bets", c.bets, s.friend_bets, "baht"),
+      figure("commission", c.commission, s.commission, "baht"),
+    ],
+    totals: {
+      friends: s.friends,
+      newFriends: s.new_friends,
+      firstDeposits: s.first_deposits,
+      deposits: s.friend_deposits,
+      bets: s.friend_bets,
+      commission: s.commission,
+    },
+    count: tally.n,
+    columns: [
+      { key: "name", label: c.name, kind: "text" },
+      { key: "phone", label: c.phone, kind: "text" },
+      { key: "code", label: c.code, kind: "text" },
+      { key: "friends", label: c.friends, kind: "int", total: true },
+      { key: "newFriends", label: c.newFriends, kind: "int", total: true },
+      { key: "firstDeposits", label: c.firstDeposits, kind: "int", total: true },
+      { key: "deposits", label: c.deposits, kind: "baht", total: true },
+      { key: "bets", label: c.bets, kind: "baht", total: true },
+      { key: "commission", label: c.commission, kind: "baht", total: true },
+    ],
+    rows: rows.map((x) => ({
+      name: x.name || `#${x.id}`,
+      phone: view.phone(x.phone),
+      code: x.ref_code,
+      friends: Number(x.friends),
+      newFriends: Number(x.new_friends),
+      firstDeposits: Number(x.first_deposits),
+      deposits: Number(x.friend_deposits ?? 0),
+      bets: Number(x.friend_bets ?? 0),
+      commission: Number(x.commission ?? 0),
+    })),
+    truncated,
+    note: R.referrers.note,
+  };
+}

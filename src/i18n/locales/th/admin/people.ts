@@ -1,7 +1,29 @@
 /** Members, deposits and withdrawals, staff and roles, account security, audit log. */
 export const people = {
   members: {
-    filters: { source: "แหล่งที่มา", allSources: "ทุกแหล่งที่มา", noSource: "ไม่ระบุ" },
+    filters: {
+      byReferrer: "กรองตามผู้แนะนำ",
+      referredBy: "แนะนำโดย {name}",
+      level1: "เพื่อนชั้น 1",
+      level2: "เพื่อนชั้น 2",
+      clearReferrer: "เลิกกรองตามผู้แนะนำ",
+      pickTitle: "ดูสมาชิกตามผู้แนะนำ",
+      pickText: "เลือกผู้แนะนำ แล้วรายชื่อจะแสดงเฉพาะเพื่อนที่เขาชวนมา",
+      source: "แหล่งที่มา",
+      allSources: "ทุกแหล่งที่มา",
+      noSource: "ไม่ระบุ",
+    },
+    picker: {
+      search: "เบอร์ ชื่อ รหัสแนะนำ หรือเลขสมาชิก",
+      hint: "พิมพ์เบอร์ของผู้แนะนำ (บางส่วนก็ได้) ชื่อ รหัสแนะนำ เลขสมาชิก หรือยูสเซอร์เกมส์",
+      results: "ผลการค้นหา",
+      empty: "ไม่พบสมาชิกที่ตรงกับ {q}",
+      friends: "{n} เพื่อน",
+      inactive: "ใช้งานไม่ได้",
+    },
+    row: {
+      referredBy: "แนะนำโดย {name}",
+    },
     blocked: "ถูกบล็อก",
     name: "ชื่อ",
     phone: "เบอร์โทร",
@@ -159,6 +181,9 @@ export const people = {
     cashbackWallet: "กระเป๋าคืนยอดเสีย",
     affiliateWallet: "กระเป๋าแนะนำ",
     upline: "ผู้แนะนำ",
+    friends: "เพื่อนที่แนะนำ",
+    seeFriends: "ดูรายชื่อเพื่อนที่แนะนำ",
+    friendsOf: "เพื่อนคนอื่นของผู้แนะนำ",
     turnoverLeft: "ยอดเทิร์นค้าง",
     turnoverGoes: "หลุดเงื่อนไขแล้ว (เครดิตต่ำกว่าเส้น) ระบบล้างยอดนี้ตอนทำรายการถัดไป",
     blocked: "บล็อก",

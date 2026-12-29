@@ -34,8 +34,9 @@ const ROUTES = {
 
 const SUMMARY = { n: 2, adds: 1, added: 5_000, deducts: 1, deducted: -1_500, members: 2 };
 const ROWS = [
-  { id: 2, at: 2_000, user_id: 3, name: "Dara", phone: "0812345678", wallet: "held", amount: 5_000, after: 5_000, note: "ฝากไม่เข้า", staff: "admin1" },
-  { id: 1, at: 1_000, user_id: 4, name: "Sok", phone: "0898765432", wallet: "balance", amount: -1_500, after: 3_500, note: "=SUM(A1)", staff: null },
+  { id: 2, at: 2_000, user_id: 3, name: "Dara", phone: "0812345678", wallet: "held", amount: 5_000, after: 5_000, note: "ฝากไม่เข้า", staff: "admin1", ref: "0194f1d2-7c3a-7b11-8000-0123456789ab" },
+  // Made before adjustments had a reference.
+  { id: 1, at: 1_000, user_id: 4, name: "Sok", phone: "0898765432", wallet: "balance", amount: -1_500, after: 3_500, note: "=SUM(A1)", staff: null, ref: null },
 ];
 const get = (kind: "credit" | "points", query = "") => ROUTES[kind].GET(new Request(`http://console.test/reports/x/export${query}`));
 const lines = async (res: Response) => (await res.text()).replace(/^﻿/, "").trim().split("\r\n");
@@ -57,17 +58,17 @@ describe("the adjustment reports' CSV", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  test("credit: each row with where the credit went (held credit or the main wallet), in baht; phones masked without the right to contact members; text never runs as a formula", async () => {
+  test("credit: each row with its reference and where the credit went (held credit or the main wallet), in baht; phones masked without the right to contact members; text never runs as a formula", async () => {
     const res = await get("credit", "?view=all&period=yesterday");
     expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
     expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="adjustments-credit-all-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.csv"$/);
     const [head, held, main] = await lines(res);
-    expect(head).toBe("เวลา,สมาชิก,เบอร์โทร,จำนวน (บาท),ก่อนปรับ (บาท),หลังปรับ (บาท),เข้า,พนักงาน,เหตุผล");
-    expect(held.split(",").slice(1)).toEqual(["Dara", "081-xxx-5678", "50.00", "0.00", "50.00", "เครดิตรอเติม", "admin1", "ฝากไม่เข้า"]);
-    expect(main.split(",").slice(1)).toEqual(["Sok", "089-xxx-5432", "-15.00", "50.00", "35.00", "กระเป๋าหลัก", "", "'=SUM(A1)"]);
+    expect(head).toBe("เวลา,เลขที่รายการ,สมาชิก,เบอร์โทร,จำนวน (บาท),ก่อนปรับ (บาท),หลังปรับ (บาท),เข้า,พนักงาน,เหตุผล");
+    expect(held.split(",").slice(1)).toEqual(["0194f1d2-7c3a-7b11-8000-0123456789ab", "Dara", "081-xxx-5678", "50.00", "0.00", "50.00", "เครดิตรอเติม", "admin1", "ฝากไม่เข้า"]);
+    expect(main.split(",").slice(1)).toEqual(["", "Sok", "089-xxx-5432", "-15.00", "50.00", "35.00", "กระเป๋าหลัก", "", "'=SUM(A1)"]);
   });
 
-  test("points: whole points, no wallet column", async () => {
+  test("points: whole points, no wallet or reference column", async () => {
     answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [{ ...ROWS[0], wallet: null, amount: 300, after: 1_300 }]);
     const [head, row] = await lines(await get("points"));
     expect(head).toBe("เวลา,สมาชิก,เบอร์โทร,จำนวน,ก่อนปรับ,หลังปรับ,พนักงาน,เหตุผล");
@@ -91,7 +92,7 @@ describe("the adjustment reports' CSV ending", () => {
     const all = await lines(await get("credit", "?view=all&period=yesterday"));
     const end = all.slice(3);
     expect(end[0]).toBe("");
-    expect(end[1]).toBe("รวม,,,35.00,,,,,");
+    expect(end[1]).toBe("รวม,,,,35.00,,,,,");
     expect(end[2]).toBe("");
     expect(end[3]).toMatch(/^สรุป,เพิ่ม\/ลดเครดิต,เมื่อวาน · /);
     expect(end.slice(4)).toEqual(["เพิ่มรวม (บาท),50.00,1 รายการ", "ลดรวม (บาท),-15.00,1 รายการ", "สุทธิ (บาท),35.00,", "สมาชิก,2,2 รายการ"]);
@@ -119,14 +120,14 @@ describe("the adjustment CSV of one side", () => {
   test("the deduct tab: the total is what was taken (the file's own rows), and the file is not called cut", async () => {
     answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [ROWS[1]]);
     const all = await lines(await get("credit", "?view=deduct&period=yesterday"));
-    expect(all.slice(2, 4)).toEqual(["", "รวม,,,-15.00,,,,,"]);
+    expect(all.slice(2, 4)).toEqual(["", "รวม,,,,-15.00,,,,,"]);
     expect(all.at(-1)).toBe("สมาชิก,2,2 รายการ");
   });
 
   test("the add tab: the total is what was given", async () => {
     answer = (sql) => (sql.includes("COUNT(") ? [SUMMARY] : [ROWS[0]]);
     const all = await lines(await get("credit", "?view=add"));
-    expect(all.slice(2, 4)).toEqual(["", "รวม,,,50.00,,,,,"]);
+    expect(all.slice(2, 4)).toEqual(["", "รวม,,,,50.00,,,,,"]);
     expect(all.some((l) => l.startsWith("ไฟล์นี้มี"))).toBe(false);
   });
 });

@@ -27,7 +27,7 @@ import { dailyFigures, entries, figure, people, times, topFigures } from "./repo
 
 export { columnTotals } from "./report-sums";
 export { dailyFigures } from "./reports-more";
-import { checkins, commissions, expenses, firstDeposits, levelUps, memberEdits, missions, monthly, noDeposit, points, promoClaims, providers, redemptions, signIns, signupSources, sources, topMoney, turnover, vouchers, welcome, wheel } from "./reports-more";
+import { checkins, commissions, expenses, firstDeposits, levelUps, memberEdits, missions, monthly, noDeposit, points, promoClaims, providers, redemptions, referrers, signIns, signupSources, sources, topMoney, turnover, vouchers, welcome, wheel } from "./reports-more";
 import { getSettings } from "@/server/services/settings";
 import { ambPrefix } from "@/server/amb";
 import { ambUsername, productName } from "@/domain/game-products";
@@ -880,6 +880,8 @@ export async function buildReport(id: ReportId, range: DateRange, now: number, v
       return sources(range, R);
     case "signupsources":
       return signupSources(range, R);
+    case "referrers":
+      return referrers(range, viewer, R, limit, filter);
     case "firstdeposits":
       return firstDeposits(range, viewer, R, limit, filter);
     case "nodeposit":

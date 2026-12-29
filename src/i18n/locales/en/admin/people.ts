@@ -2,7 +2,29 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
-    filters: { source: "Source", allSources: "All sources", noSource: "Not given" },
+    filters: {
+      byReferrer: "By referrer",
+      referredBy: "Referred by {name}",
+      level1: "Level 1",
+      level2: "Level 2",
+      clearReferrer: "Stop filtering by referrer",
+      pickTitle: "Members by referrer",
+      pickText: "Pick a referrer: the list then shows only the friends they brought in",
+      source: "Source",
+      allSources: "All sources",
+      noSource: "Not given",
+    },
+    picker: {
+      search: "Phone, name, invite code or member number",
+      hint: "Type the referrer's phone (part of it will do), name, invite code, member number or game username",
+      results: "Matches",
+      empty: "No member matches {q}",
+      friends: "{n} friends",
+      inactive: "Not active",
+    },
+    row: {
+      referredBy: "Referred by {name}",
+    },
     blocked: "Blocked",
     name: "Name",
     phone: "Phone",
@@ -160,6 +182,9 @@ export const people: typeof th = {
     cashbackWallet: "cashback wallet",
     affiliateWallet: "referral wallet",
     upline: "Referred by",
+    friends: "Friends referred",
+    seeFriends: "See the friends they referred",
+    friendsOf: "Their other friends",
     turnoverLeft: "Turnover still required",
     turnoverGoes: "Condition already over (credit under the line): cleared at the next transaction",
     blocked: "Blocked",

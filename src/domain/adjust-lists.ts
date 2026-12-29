@@ -3,6 +3,7 @@
  * every member on one page. Read from the address like the money lists (period, search, page size, page), with
  * a view: all, added, deducted.
  */
+import { uuidForms } from "@/domain/uuid";
 import { inRange, join, searchEitherWay, type MoneyList, type Where } from "./money-lists";
 
 export const ADJUST_VIEWS = ["all", "add", "deduct"] as const;
@@ -26,11 +27,21 @@ const SIGN: Record<AdjustView, string | null> = { all: null, add: "> 0", deduct:
 /** A number of points typed: whole digits, never a phone number. */
 const pointsAmount = (s: string) => (/^\d{1,9}$/.test(s) && !/^0\d{8,9}$/.test(s) ? Number(s) : null);
 
-/** One kind's adjustments of real members over the period and the search, whatever the view: what the tiles count. */
+/**
+ * One kind's adjustments of real members over the period and the search, whatever the view: what the tiles count.
+ * A whole reference pasted (a member quotes the one their history shows) is found in any period, as a deposit's is.
+ */
 export function adjustScope(kind: AdjustKind, f: MoneyList<AdjustView>): Where {
   const { a, only } = SOURCE[kind];
-  const cols = ["u.name", "u.phone", "u.username", "s.username", "s.name", `${a}.note`];
-  return join([only, "u.is_simulated = 0", inRange(`${a}.created_at`, f.range), searchEitherWay(f.search, `${a}.amount`, cols, kind === "points" ? pointsAmount : undefined)]);
+  // The reference: a credit adjustment's, which the member's history shows them to quote.
+  const cols = ["u.name", "u.phone", "u.username", "s.username", "s.name", `${a}.note`, `${a}.ref`];
+  const anyPeriod = uuidForms(f.search).length === 2;
+  return join([
+    only,
+    "u.is_simulated = 0",
+    anyPeriod ? null : inRange(`${a}.created_at`, f.range),
+    searchEitherWay(f.search, `${a}.amount`, cols, kind === "points" ? pointsAmount : undefined),
+  ]);
 }
 
 /** The list's rows: the scope, and the view's side (added above zero, deducted below). */
@@ -62,6 +73,8 @@ export type AdjustRaw = {
   after: Num;
   note: string | null;
   staff: string | null;
+  /** the adjustment's reference (credit adjustments made since they had one) */
+  ref: string | null;
 };
 export type AdjustRow = {
   id: number;
@@ -76,6 +89,7 @@ export type AdjustRow = {
   held: boolean;
   staff: string | null;
   note: string;
+  ref: string | null;
 };
 
 /** One adjustment as the pages show it, with the balance it started from; `phone` masks for this viewer. */
@@ -94,5 +108,6 @@ export function adjustRow(r: AdjustRaw, phone: (p: string | null) => string | nu
     held: r.wallet === "held",
     staff: r.staff,
     note: r.note ?? "",
+    ref: r.ref ?? null,
   };
 }

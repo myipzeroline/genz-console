@@ -8,6 +8,7 @@ import { LateBonus } from "@/components/admin/late-bonus";
 import { MemberAdjust } from "@/components/admin/member-adjust";
 import { MemberEditList } from "@/components/admin/member-edit-list";
 import { ModalButton } from "@/components/admin/modal-button";
+import { KeyRef } from "@/components/admin/money-cells";
 import { Figure, Table, Td, Th } from "@/components/admin/ui";
 import { CopyButton } from "@/components/ui/action-button";
 import { Badge, Card, InfoRow, Money, PageHeader, SectionTitle, Skeleton } from "@/components/ui/primitives";
@@ -260,11 +261,22 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
               <InfoRow label={mc.accountName}>{user.bank_name ?? "-"}</InfoRow>
               {upline && (
                 <InfoRow label={mb.upline}>
-                  <Link href={`/members/${upline.id}`} className="text-brand hover:underline">
-                    {upline.name} ({upline.phone})
-                  </Link>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <Link href={`/members/${upline.id}`} className="text-brand hover:underline">
+                      {upline.name} ({upline.phone})
+                    </Link>
+                    {/* The member list filtered by that referrer: everyone they brought in. */}
+                    <Link href={`/members?ref=${upline.id}`} className="text-xs text-ink-3 hover:underline">
+                      {mb.friendsOf}
+                    </Link>
+                  </span>
                 </InfoRow>
               )}
+              <InfoRow label={mb.friends}>
+                <Link href={`/members?ref=${user.id}`} className="text-brand hover:underline">
+                  {mb.seeFriends}
+                </Link>
+              </InfoRow>
               <InfoRow label={mb.source}>{data.origin.source ?? <span className="text-ink-3">{mb.noSource}</span>}</InfoRow>
               <InfoRow label={mb.deposits}>
                 <Money satang={totals.deposits} />
@@ -489,12 +501,25 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
                   <tbody className="divide-y divide-line">
                     {adjustments.map((a) => (
                       <tr key={a.id} className="align-top">
-                        <td className="tnum px-4 py-2 whitespace-nowrap text-ink-2">{formatStamp(a.created_at)}</td>
+                        <td className="tnum px-4 py-2 whitespace-nowrap text-ink-2">
+                          {formatStamp(a.created_at)}
+                          {a.ref && (
+                            <span className="mt-0.5 block text-xs text-ink-3">
+                              <KeyRef text={a.ref} m={d.admin.ops.money} />
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-2">{a.staff ?? "-"}</td>
                         <td className="px-4 py-2 text-right">
                           <Money satang={a.amount} sign className={a.amount > 0 ? "font-semibold text-success" : "font-semibold text-danger"} />
                         </td>
                         <td className="tnum px-4 py-2 text-right whitespace-nowrap text-ink-2">
+                          {/* Credit the guard held: before and after are the held credit, not the main wallet. */}
+                          {a.wallet === "held" && (
+                            <Badge tone="warning" className="mr-2">
+                              {mb.guard.held}
+                            </Badge>
+                          )}
                           <Money satang={a.before} /> → <Money satang={a.balance_after} />
                         </td>
                         <td className="px-4 py-2 break-words text-ink-2">{a.note ?? "-"}</td>

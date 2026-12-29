@@ -39,6 +39,8 @@ async function MembersBody({ searchParams }: Pick<PageProps<"/[lang]/members">, 
         {view.status !== "all" && <input type="hidden" name="status" value={view.status} />}
         {view.sort !== "joined" && <input type="hidden" name="sort" value={view.sort} />}
         {view.limit !== MEMBER_PAGE_SIZES[0] && <input type="hidden" name="limit" value={view.limit} />}
+        {view.ref !== null && <input type="hidden" name="ref" value={view.ref} />}
+        {view.ref !== null && view.refLevel === 2 && <input type="hidden" name="level" value="2" />}
         {view.source !== null && <input type="hidden" name="source" value={view.source} />}
         <label className="relative w-full max-w-md">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
@@ -55,7 +57,7 @@ async function MembersBody({ searchParams }: Pick<PageProps<"/[lang]/members">, 
           {mm.searchButton}
         </button>
       </form>
-      <MemberFilters view={view} sources={sources} />
+      <MemberFilters view={view} referrer={data.referrer} sources={sources} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <TabLinks
           label={mm.status}

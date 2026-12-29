@@ -2,7 +2,29 @@ import type { people as th } from "../../th/admin/people";
 
 export const people: typeof th = {
   members: {
-    filters: { source: "ແຫຼ່ງທີ່ມາ", allSources: "ທຸກແຫຼ່ງທີ່ມາ", noSource: "ບໍ່ລະບຸ" },
+    filters: {
+      byReferrer: "ກອງຕາມຜູ້ແນະນຳ",
+      referredBy: "ແນະນຳໂດຍ {name}",
+      level1: "ໝູ່ຊັ້ນ 1",
+      level2: "ໝູ່ຊັ້ນ 2",
+      clearReferrer: "ເລີກກອງຕາມຜູ້ແນະນຳ",
+      pickTitle: "ເບິ່ງສະມາຊິກຕາມຜູ້ແນະນຳ",
+      pickText: "ເລືອກຜູ້ແນະນຳ ແລ້ວລາຍຊື່ຈະສະແດງສະເພາະໝູ່ທີ່ລາວຊວນມາ",
+      source: "ແຫຼ່ງທີ່ມາ",
+      allSources: "ທຸກແຫຼ່ງທີ່ມາ",
+      noSource: "ບໍ່ລະບຸ",
+    },
+    picker: {
+      search: "ເບີ ຊື່ ລະຫັດແນະນຳ ຫຼື ເລກສະມາຊິກ",
+      hint: "ພິມເບີຂອງຜູ້ແນະນຳ (ບາງສ່ວນກໍໄດ້) ຊື່ ລະຫັດແນະນຳ ເລກສະມາຊິກ ຫຼື ຊື່ຜູ້ໃຊ້ເກມ",
+      results: "ຜົນການຄົ້ນຫາ",
+      empty: "ບໍ່ພົບສະມາຊິກທີ່ກົງກັບ {q}",
+      friends: "{n} ໝູ່",
+      inactive: "ໃຊ້ງານບໍ່ໄດ້",
+    },
+    row: {
+      referredBy: "ແນະນຳໂດຍ {name}",
+    },
     blocked: "ຖືກບລັອກ",
     name: "ຊື່",
     phone: "ເບີໂທ",
@@ -160,6 +182,9 @@ export const people: typeof th = {
     cashbackWallet: "ກະເປົາຄືນຍອດເສຍ",
     affiliateWallet: "ກະເປົາແນະນຳ",
     upline: "ຜູ້ແນະນຳ",
+    friends: "ໝູ່ທີ່ແນະນຳ",
+    seeFriends: "ເບິ່ງລາຍຊື່ໝູ່ທີ່ແນະນຳ",
+    friendsOf: "ໝູ່ຄົນອື່ນຂອງຜູ້ແນະນຳ",
     turnoverLeft: "ຍອດເທີນຄ້າງ",
     turnoverGoes: "ຫຼຸດເງື່ອນໄຂແລ້ວ (ເຄຣດິດຕ່ຳກວ່າເສັ້ນ) ລະບົບລ້າງຍອດນີ້ຕອນເຮັດລາຍການຖັດໄປ",
     blocked: "ບລັອກ",

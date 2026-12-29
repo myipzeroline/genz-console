@@ -1,6 +1,6 @@
 /**
- * The member list's address: search, status tab, order (always highest or newest first), page, and the filter
- * for one sign-up source (0: none given).
+ * The member list's address: search, status tab, order (always highest or newest first), page, and the filters
+ * for one referrer's friends (level 1, or level 2: their friends' friends) and one sign-up source (0: none given).
  */
 
 export const MEMBER_STATUSES = ["all", "active", "suspended", "closed"] as const;
@@ -17,6 +17,10 @@ export interface MemberListView {
   sort: MemberSort;
   limit: number;
   page: number;
+  /** only the members this member referred (null: everyone) */
+  ref: number | null;
+  /** 1: referred by `ref` directly; 2: by one of `ref`'s own referees */
+  refLevel: 1 | 2;
   /** only the members who named this sign-up source; 0: those who named none (null: everyone) */
   source: number | null;
 }
@@ -30,12 +34,15 @@ const idOf = (v: unknown, zero = false): number | null => {
 
 export function parseMemberList(params: Record<string, string | string[] | undefined>): MemberListView {
   const page = Number(params.page);
+  const ref = idOf(params.ref);
   return {
     q: typeof params.q === "string" ? params.q.trim().slice(0, 40) : "",
     status: oneOf(MEMBER_STATUSES, params.status),
     sort: oneOf(MEMBER_SORTS, params.sort),
     limit: MEMBER_PAGE_SIZES.find((n) => String(n) === params.limit) ?? MEMBER_PAGE_SIZES[0],
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    ref,
+    refLevel: ref !== null && params.level === "2" ? 2 : 1,
     source: idOf(params.source, true),
   };
 }
@@ -48,6 +55,8 @@ export function memberListHref(view: MemberListView, change: Partial<MemberListV
   if (next.status !== "all") query.set("status", next.status);
   if (next.sort !== "joined") query.set("sort", next.sort);
   if (next.limit !== MEMBER_PAGE_SIZES[0]) query.set("limit", String(next.limit));
+  if (next.ref !== null) query.set("ref", String(next.ref));
+  if (next.ref !== null && next.refLevel === 2) query.set("level", "2");
   if (next.source !== null) query.set("source", String(next.source));
   if (next.page > 1) query.set("page", String(next.page));
   const s = query.toString();
@@ -75,8 +84,18 @@ export function memberSearchWhere(q: string): { sql: string; params: string[] } 
   return { sql: `(${parts.join(" OR ")})`, params };
 }
 
-/** The sign-up source filter as a condition on users u; null when it is not set. */
-export function memberFilterWhere(view: Pick<MemberListView, "source">): { sql: string; params: number[] } | null {
-  if (view.source === null) return null;
-  return view.source === 0 ? { sql: "u.signup_source_id IS NULL", params: [] } : { sql: "u.signup_source_id = ?", params: [view.source] };
+/** The referrer and source filters as a condition on users u; null when neither is set. */
+export function memberFilterWhere(view: Pick<MemberListView, "ref" | "refLevel" | "source">): { sql: string; params: number[] } | null {
+  const parts: string[] = [];
+  const params: number[] = [];
+  if (view.ref !== null) {
+    parts.push(view.refLevel === 2 ? "u.upline2_id = ?" : "u.upline1_id = ?");
+    params.push(view.ref);
+  }
+  if (view.source === 0) parts.push("u.signup_source_id IS NULL");
+  else if (view.source !== null) {
+    parts.push("u.signup_source_id = ?");
+    params.push(view.source);
+  }
+  return parts.length ? { sql: parts.join(" AND "), params } : null;
 }

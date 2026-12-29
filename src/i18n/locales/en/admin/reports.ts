@@ -65,6 +65,7 @@ export const reports: typeof th = {
       bets: "Search member name or phone, or transaction ID",
       vouchers: "Search coupon code, member name or phone",
       signins: "Search what was typed to sign in, or IP",
+      referrers: "Search member name or phone, or invite code",
       member: "Search member name or phone",
     },
   },
@@ -101,6 +102,7 @@ export const reports: typeof th = {
     topmoney: { title: "Top 100 depositors", description: "The 100 members who deposited the most in the period, with their withdrawals and the net" },
     sources: { title: "Campaign links and referrals", description: "Members who signed up in the period by campaign link, referral, or on their own, with how many linked a bank account and made a first deposit" },
     signupsources: { title: "Sources members named", description: "Members who signed up in the period, by the source they picked: how many added a bank account and deposited." },
+    referrers: { title: "Referrers", description: "Every referrer: all their friends, new friends, friends' first deposits, what their friends deposited and played in the period, and the commission paid." },
     firstdeposits: { title: "First-deposit members", description: "Members who made their first deposit in the period: the amount, how long after signing up, and where they came from" },
     nodeposit: { title: "Members who never deposited", description: "Members who signed up in the period and have never deposited: a list to follow up" },
     turnover: { title: "Turnover still owed", description: "Members who must still play a promotion's turnover before they can withdraw, as of now" },
@@ -356,6 +358,10 @@ export const reports: typeof th = {
     none: "Not given",
     note: "The source is what members picked themselves when signing up. Deposited and deposits count every approved deposit of these members so far.",
   },
+  referrers: {
+    cols: { name: "Referrer", phone: "Phone", code: "Invite code", friends: "All friends", newFriends: "New friends", firstDeposits: "First deposits", deposits: "Friends' deposits", bets: "Friends' bets", commission: "Commission paid" },
+    note: "Friends are level-1 members who signed up with the referrer's invite code. Bets count whole days. Commission is what was paid in the period (from level-1 and level-2 friends). Filter the member list by referrer to see the friends.",
+  },
   sources: {
     cols: {
       source: "Source",
@@ -456,7 +462,7 @@ export const reports: typeof th = {
     credit: {
       title: "Credit adjustments",
       description: "Every time staff added or deducted a member's credit, every member on one page, with the reason and who did it. Searchable.",
-      search: "Search a member's name, phone or username, staff, reason or amount",
+      search: "Search a member's name, phone or username, staff, reason, reference or amount",
       empty: "No credit added or deducted in this period",
     },
     points: {
@@ -469,6 +475,6 @@ export const reports: typeof th = {
     tiles: { added: "Added", deducted: "Deducted", net: "Net", members: "Members", entries: "{n} entries", people: "{n} members" },
     cols: { time: "Time", member: "Member", amount: "Amount", balance: "Before → after", staff: "Staff", reason: "Reason" },
     heldNote: "Held credit badge: the member was under a condition, so the credit added went to their held credit; that row's before → after is the held balance, not the main wallet.",
-    csv: { phone: "Phone", before: "Before", after: "After", into: "Into" },
+    csv: { phone: "Phone", before: "Before", after: "After", into: "Into", ref: "Reference" },
   },
 };

@@ -26,6 +26,8 @@ export async function adjustCsv(kind: AdjustKind, request: Request, viewer: Pick
   const amount = kind === "credit" ? "baht" : "int";
   const columns: ReportColumn[] = [
     { key: "at", label: ad.cols.time, kind: "datetime" },
+    // The reference the member's history shows (credit only: points adjustments have none).
+    ...(kind === "credit" ? [{ key: "ref", label: ad.csv.ref, kind: "text" } as const] : []),
     { key: "name", label: ad.cols.member, kind: "text" },
     { key: "phone", label: ad.csv.phone, kind: "text" },
     { key: "amount", label: ad.cols.amount, kind: amount },
@@ -39,6 +41,7 @@ export async function adjustCsv(kind: AdjustKind, request: Request, viewer: Pick
   const wallets = t.admin.ops.ledger.wallets;
   const rows = d.rows.map((r) => ({
     at: r.at,
+    ref: r.ref,
     name: r.name,
     phone: r.phone,
     amount: r.amount,
