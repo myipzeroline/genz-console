@@ -78,7 +78,7 @@ export const ops = {
       channel: {
         qr: "QR อัตโนมัติ",
         line: "จับคู่จาก LINE",
-        bank: "โอน · สลิป",
+        bank: "โอนธนาคาร",
         staff: "พนักงานเติม",
         notice: "แจ้งเตือน LINE",
         wallet: "TrueMoney",
@@ -94,7 +94,6 @@ export const ops = {
       by: "อนุมัติโดย {name}",
       auto: "อัตโนมัติ",
       slip: "ดูสลิป",
-      noSlip: "ไม่มีสลิป",
       bankTime: "เวลาธนาคาร",
       empty: {
         review: "ไม่มีรายการรอตรวจ",

@@ -77,7 +77,7 @@ export const ops: typeof th = {
       channel: {
         qr: "QR, automatic",
         line: "Matched from LINE",
-        bank: "Transfer · slip",
+        bank: "Bank transfer",
         staff: "Credited by staff",
         notice: "LINE notice",
         wallet: "TrueMoney",
@@ -93,7 +93,6 @@ export const ops: typeof th = {
       by: "Approved by {name}",
       auto: "Automatic",
       slip: "View slip",
-      noSlip: "No slip",
       bankTime: "Bank time",
       empty: {
         review: "Nothing waiting to be checked",

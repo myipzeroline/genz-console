@@ -1212,7 +1212,6 @@ export async function saveSettingsAction(input: {
     withdrawPerDay: wallet.withdrawPerDay,
     depositWindowMin: wallet.depositWindowMin,
     depositAutoApprove: current.install.mode === "production" ? false : !!wallet.depositAutoApprove,
-    slipRequired: !!wallet.slipRequired,
     adjustMin: wallet.adjustMin,
     adjustMax: wallet.adjustMax,
   };

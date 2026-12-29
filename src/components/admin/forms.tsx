@@ -864,7 +864,6 @@ export function SettingsForm({
       { label: st.withdrawPerDay, before: String(a.wallet.withdrawPerDay), after: String(w.withdrawPerDay) },
       { label: st.adjustMin, before: money(a.wallet.adjustMin), after: money(w.adjustMin) },
       { label: st.adjustMax, before: money(a.wallet.adjustMax), after: money(w.adjustMax) },
-      { label: st.slipRequired, before: onOff(a.wallet.slipRequired), after: onOff(w.slipRequired) },
       { label: st.autoApprove, before: onOff(a.wallet.depositAutoApprove), after: onOff(w.depositAutoApprove) },
       { label: st.cashback, before: percent(a.rewards.cashbackBp), after: percent(r.cashbackBp) },
       { label: st.aff1, before: percent(a.rewards.aff1Bp), after: percent(r.aff1Bp) },
@@ -950,16 +949,14 @@ export function SettingsForm({
           <Num label={st.adjustMin} value={baht(w.adjustMin)} onChange={(v) => setW({ ...w, adjustMin: satang(v) })} />
           <Num label={st.adjustMax} value={baht(w.adjustMax)} onChange={(v) => setW({ ...w, adjustMax: satang(v) })} />
         </div>
-        <div className="mt-4 flex flex-col gap-2.5 text-sm">
-          <Check checked={w.slipRequired} onChange={(v) => setW({ ...w, slipRequired: v })}>
-            {st.slipRequired}
-          </Check>
-          {!production && (
+        {/* No slip setting: members attach none (a QR payment's slip goes to the payment gateway's own page). */}
+        {!production && (
+          <div className="mt-4 flex flex-col gap-2.5 text-sm">
             <Check checked={w.depositAutoApprove} onChange={(v) => setW({ ...w, depositAutoApprove: v })}>
               {st.autoApprove}
             </Check>
-          )}
-        </div>
+          </div>
+        )}
         <p className="mt-4 text-xs text-ink-3">{st.accountsMoved}</p>
       </section>
 

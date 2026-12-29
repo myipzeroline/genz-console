@@ -1468,7 +1468,6 @@ export const content: typeof th = {
     adjustMin: "Smallest balance adjustment (baht)",
     adjustMax: "Largest balance adjustment (baht)",
     accountsMoved: "Receiving accounts are now managed on the “Bank accounts” page (which account deposits go to and withdrawals come from, with balances)",
-    slipRequired: "Members must attach a slip before reporting a transfer",
     autoApprove: "Approve deposits automatically when the member reports the transfer (demo mode only)",
     staffTotp: "Require 2-step sign-in for all staff (anyone without it can't use the back office until they set it up)",
     points: "Loyalty points",

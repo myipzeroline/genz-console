@@ -157,7 +157,6 @@ function DepositRow({ no, r, d, t, manage }: { no: number; r: Deposit; d: Deposi
         ) : (
           <span className="text-xs text-ink-3">{dp.channel[r.channel]}</span>
         )}
-        {r.channel === "bank" && !r.slip && r.status !== "approved" && <span className="mt-1 block pl-[2.875rem] text-xs text-ink-3">{dp.noSlip}</span>}
       </Td>
       <Td>
         {r.payer ? (

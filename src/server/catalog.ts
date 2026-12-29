@@ -10,8 +10,6 @@ export interface WalletSettings {
   withdrawPerDay: number;
   /** Credit deposits as soon as the member confirms. Only for demos: real money needs a human or a bank feed. */
   depositAutoApprove: boolean;
-  /** Members must attach the transfer slip before confirming a deposit. */
-  slipRequired: boolean;
   depositWindowMin: number;
   /** Before bank_accounts (migration 3) receiving accounts lived here; kept only so old settings still parse. */
   receivingAccounts: { bank: string; account: string; name: string }[];
@@ -28,7 +26,6 @@ export const DEFAULT_WALLET: WalletSettings = {
   withdrawMax: 50_000_00,
   withdrawPerDay: 5,
   depositAutoApprove: false,
-  slipRequired: true,
   depositWindowMin: 15,
   receivingAccounts: [],
   ...DEFAULT_ADJUST_LIMITS,

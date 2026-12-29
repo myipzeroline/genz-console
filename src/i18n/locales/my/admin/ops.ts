@@ -76,7 +76,7 @@ export const ops: typeof th = {
       channel: {
         qr: "QR အလိုအလျောက်",
         line: "LINE မှ ကိုက်ညီ",
-        bank: "လွှဲ · ငွေလွှဲပြေစာ",
+        bank: "ဘဏ်လွှဲ",
         staff: "ဝန်ထမ်းထည့်",
         notice: "LINE အသိပေးချက်",
         wallet: "TrueMoney",
@@ -92,7 +92,6 @@ export const ops: typeof th = {
       by: "{name} မှ အတည်ပြု",
       auto: "အလိုအလျောက်",
       slip: "ပြေစာကြည့်ရန်",
-      noSlip: "ပြေစာမရှိ",
       bankTime: "ဘဏ်အချိန်",
       empty: {
         review: "စစ်ရန် မရှိပါ",

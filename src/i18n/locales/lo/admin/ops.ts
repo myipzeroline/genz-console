@@ -76,7 +76,7 @@ export const ops: typeof th = {
       channel: {
         qr: "QR ອັດຕະໂນມັດ",
         line: "ຈັບຄູ່ຈາກ LINE",
-        bank: "ໂອນ · ສະລິບ",
+        bank: "ໂອນທະນາຄານ",
         staff: "ພະນັກງານເຕີມ",
         notice: "ແຈ້ງເຕືອນ LINE",
         wallet: "TrueMoney",
@@ -92,7 +92,6 @@ export const ops: typeof th = {
       by: "ອະນຸມັດໂດຍ {name}",
       auto: "ອັດຕະໂນມັດ",
       slip: "ເບິ່ງສະລິບ",
-      noSlip: "ບໍ່ມີສະລິບ",
       bankTime: "ເວລາທະນາຄານ",
       empty: {
         review: "ບໍ່ມີລາຍການລໍຖ້າກວດ",
